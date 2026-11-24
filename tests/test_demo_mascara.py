@@ -98,6 +98,19 @@ check("un boton de falla real pone esa falla",
       getattr(scr._pattern.defects[-1], "tipo", None), "doble_impresion")
 scr.reset_demo()
 
+print("\n[1b] El YOLO de la tela realista, el de desarrollo o el empaquetado")
+import tempfile
+_dev, _emp = DS._MODELO_REAL, DS._MODELO_REAL_EMPAQUETADO
+with tempfile.TemporaryDirectory() as tmp:
+    falso = Path(tmp) / "best_real.pt"
+    falso.write_bytes(b"x")
+    DS._MODELO_REAL = Path(tmp) / "no_esta.pt"
+    DS._MODELO_REAL_EMPAQUETADO = falso
+    check("sin el de desarrollo usa el empaquetado", scr._model_path(), falso)
+    DS._MODELO_REAL_EMPAQUETADO = Path(tmp) / "tampoco.pt"
+    check("sin ninguno, YOLO se apaga", scr._model_path(), None)
+DS._MODELO_REAL, DS._MODELO_REAL_EMPAQUETADO = _dev, _emp
+
 print("\n[2] Aprender, calibrar, revisar y aprobar")
 scr._auto = True
 scr._mask_learn_click()

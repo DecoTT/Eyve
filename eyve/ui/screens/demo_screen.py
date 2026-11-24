@@ -103,9 +103,12 @@ _MODELO_DEV = (Path(__file__).resolve().parents[3] / "projects" / "Demo_Textil"
                / "models" / "best.pt")
 _MODELO_EMPAQUETADO = (Path(__file__).resolve().parents[2] / "demo" / "modelo"
                        / "best.pt")
-#: el de la tela realista: el de siempre marca cada flor naranja como mancha
+#: el de la tela realista: el de siempre marca cada flor naranja como mancha.
+#: Mismo orden: el de desarrollo y luego el que mete build_release.ps1.
 _MODELO_REAL = (Path(__file__).resolve().parents[3] / "projects" /
                 "Demo_Textil_Real" / "models" / "best.pt")
+_MODELO_REAL_EMPAQUETADO = (Path(__file__).resolve().parents[2] / "demo" /
+                            "modelo" / "best_real.pt")
 
 
 class DemoScreen(ctk.CTkFrame):
@@ -475,7 +478,10 @@ class DemoScreen(ctk.CTkFrame):
     # ── modelo ────────────────────────────────────────────────────────────
     def _model_path(self) -> Optional[Path]:
         if getattr(self, "_realista", False):
-            return _MODELO_REAL if _MODELO_REAL.exists() else None
+            for cand in (_MODELO_REAL, _MODELO_REAL_EMPAQUETADO):
+                if cand.exists():
+                    return cand
+            return None
         proj = self._app.get_project()
         if proj and proj.active_model and Path(proj.active_model).exists():
             return Path(proj.active_model)

@@ -83,6 +83,17 @@ New-Item -ItemType Directory -Force -Path $ModeloDst | Out-Null
 Copy-Item $ModeloSrc (Join-Path $ModeloDst "best.pt") -Force
 Write-Host "  Modelo de la demo: $([math]::Round((Get-Item $ModeloSrc).Length / 1MB, 1)) MB"
 
+# El de la tela realista ("Tela realista" en la demo): el de siempre marca
+# cada flor como mancha, asi que sin este YOLO se apaga en esa tela.
+$RealSrc = Join-Path $SourceDir "projects\Demo_Textil_Real\models\best.pt"
+if (-not (Test-Path $RealSrc)) {
+    Write-Host "  FALLA: no esta el modelo de la tela realista en $RealSrc" -ForegroundColor Red
+    Write-Host "         (python -m eyve.demo.train --out projects/Demo_Textil_Real --frames 1200 --epochs 60 --realista)" -ForegroundColor Red
+    exit 1
+}
+Copy-Item $RealSrc (Join-Path $ModeloDst "best_real.pt") -Force
+Write-Host "  Modelo de la tela realista: $([math]::Round((Get-Item $RealSrc).Length / 1MB, 1)) MB"
+
 # carpeta de proyectos vacia
 $projects = Join-Path $DistDir "projects"
 New-Item -ItemType Directory -Path $projects -Force | Out-Null
