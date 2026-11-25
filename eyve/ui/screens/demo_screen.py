@@ -52,7 +52,8 @@ from eyve.i18n import t
 from eyve.inference.detector import YOLOWorker
 from eyve.inference.tracker import InstanceTracker, RawDetection, TrackerConfig
 from eyve.modules import CountingModule, PatternModule
-from eyve.modules.mascara import SIN_APRENDER, MascaraColor
+from eyve.modules.mascara import SIN_APRENDER
+from eyve.modules.mascara_impresion import MascaraImpresion
 from eyve.production.ok_nok_logic import InspectionStatus, decide
 from eyve.ui import theme as T
 
@@ -91,9 +92,6 @@ _MASK_LABEL = "mascara"
 #: aprender la mascara: cuadros buenos y cada cuantos del bucle se toma uno
 #: (a ~30 por segundo, 24 cuadros cada 10 son unos 8 s de tela)
 _MASK_N, _MASK_CADA = 24, 10
-#: calibrar: cuadros buenos despues de aprender, uno cada 3 (unos 8 s)
-_CAL_N, _CAL_CADA = 80, 3
-
 #: Modelo de la demo, en orden de preferencia despues del del proyecto
 #: abierto.  El de `projects/` es el de desarrollo; el de `eyve/demo/modelo/`
 #: lo mete build_release.ps1 en el paquete.  Va DENTRO de eyve/ y no en
@@ -172,7 +170,7 @@ class DemoScreen(ctk.CTkFrame):
         self._cal_left = 0
         # ── tela realista y mascara aprendida ───────────────────────────
         self._realista = False
-        self._mascara: Optional[MascaraColor] = None
+        self._mascara: Optional[MascaraImpresion] = None
         #: "off", "aprender", "pensar", "calibrar", "revisar" o "activa"
         self._masc_fase = "off"
         self._masc_buf: list = []
@@ -287,7 +285,17 @@ class DemoScreen(ctk.CTkFrame):
         self._mask_lbl = ctk.CTkLabel(mask_box, text=t("demo_mask_off"),
                                       font=T.bold(T.FONT_LG),
                                       text_color="#ff9a3c")
-        self._mask_lbl.pack(anchor="w", padx=10, pady=(0, 8))
+        self._mask_lbl.pack(anchor="w", padx=10, pady=(0, 2))
+        # el deslizador: que tanto se puede acercar o alejar la tinta.  Vivo:
+        # no se reaprende ni se vuelve a aprobar al moverlo
+        self._mask_hol_lbl = ctk.CTkLabel(mask_box, text="", font=T.font(T.FONT_XS),
+                                          text_color=T.TEXT_SEC)
+        self._mask_hol_lbl.pack(anchor="w", padx=10)
+        self._mask_hol = ctk.CTkSlider(mask_box, from_=1, to=10, number_of_steps=36,
+                                       height=14, command=self._on_mask_hol)
+        self._mask_hol.set(4.0)
+        self._mask_hol.pack(fill="x", padx=10, pady=(0, 8))
+        self._mask_hol.configure(state="disabled")
         if not self._pat_pro:
             self._mask_lbl.configure(text=t("demo_pattern_pro"),
                                      text_color=T.WARN)
@@ -408,7 +416,7 @@ class DemoScreen(ctk.CTkFrame):
         self._restart_btn.grid(row=7, column=0, sticky="ew",
                                padx=12, pady=(6, 10))
 
-        # ── mascara: aprender, calibrar, revisar y aprobar ───────────────
+        # ── mascara: aprender, revisar y aprobar ───────── ───────────────
         mrow = ctk.CTkFrame(right, fg_color="transparent")
         mrow.grid(row=6, column=0, sticky="ew", padx=12, pady=(4, 0))
         self._mask_btn = ctk.CTkButton(
@@ -914,12 +922,20 @@ class DemoScreen(ctk.CTkFrame):
         self._masc_buf = []
         if hasattr(self, "_mask_lbl") and self._pat_pro:
             self._mask_lbl.configure(text=t("demo_mask_off"))
+        if hasattr(self, "_mask_hol"):
+            self._mask_hol.configure(state="disabled")
+            self._mask_hol_lbl.configure(text="")
+
+    def _on_mask_hol(self, v) -> None:
+        self._touch()
+        if self._mascara is not None:
+            self._mascara.holgura = float(v)
+        self._mask_hol_lbl.configure(text=t("demo_mask_gap", v=f"{float(v):.1f}"))
 
     def _mask_learn_click(self) -> None:
         """Aprender con tela BUENA: se limpia la tela y se calla el automatico."""
         self._touch()
-        if not self._pat_pro or self._masc_fase in ("aprender", "pensar",
-                                                     "calibrar", "revisar"):
+        if not self._pat_pro or self._masc_fase in ("aprender", "pensar", "revisar"):
             return
         self.reset_demo()
         self._masc_auto_previo = self._auto
@@ -927,24 +943,22 @@ class DemoScreen(ctk.CTkFrame):
         self._refresh_auto_label()
         self._source.set_paused(False)
         self._pause_btn.configure(text=t("demo_pause"))
-        self._mascara = MascaraColor()
+        self._mascara = MascaraImpresion()
         self._masc_fase = "aprender"
         self._masc_buf = []
         self._masc_i = 0
         self._mask_lbl.configure(text=t("demo_mask_learning"))
 
     def _mask_tick(self, frame: np.ndarray) -> None:
-        """Junta cuadros mientras aprende o calibra; el calculo va en un hilo."""
-        cada, n = ((_MASK_CADA, _MASK_N) if self._masc_fase == "aprender"
-                   else (_CAL_CADA, _CAL_N))
+        """Junta cuadros mientras aprende; el calculo va en un hilo."""
         self._masc_i += 1
-        if self._masc_i % cada:
+        if self._masc_i % _MASK_CADA:
             return
         self._masc_buf.append(frame.copy())
-        if len(self._masc_buf) < n:
+        if len(self._masc_buf) < _MASK_N:
             return
         cuadros, self._masc_buf = self._masc_buf, []
-        fase, self._masc_fase = self._masc_fase, "pensar"
+        self._masc_fase = "pensar"
         masc = self._mascara
 
         # El hilo solo deja el resultado: tocar Tk desde otro hilo (ni
@@ -952,14 +966,10 @@ class DemoScreen(ctk.CTkFrame):
         # Lo recoge _mask_poll() desde el bucle de la pantalla.
         def work():
             try:
-                if fase == "aprender":
-                    masc.aprender(cuadros)
-                    if masc.estado == SIN_APRENDER:
-                        raise ValueError("; ".join(masc.informe.avisos) or "?")
-                    self._masc_listo = ("calibrar",)
-                else:
-                    u = masc.calibrar(cuadros)
-                    self._masc_listo = ("revisar", cuadros[-1], u)
+                masc.aprender(cuadros)
+                if masc.estado == SIN_APRENDER:
+                    raise ValueError("; ".join(masc.informe.avisos) or "?")
+                self._masc_listo = ("revisar", cuadros[-1])
             except Exception as e:
                 log.error(f"Demo mascara: {e}")
                 self._masc_listo = ("fallo", str(e)[:60])
@@ -967,21 +977,14 @@ class DemoScreen(ctk.CTkFrame):
         threading.Thread(target=work, daemon=True).start()
 
     def _mask_poll(self) -> None:
-        """Recoge lo que dejo el hilo de aprender o calibrar."""
+        """Recoge lo que dejo el hilo de aprender."""
         r, self._masc_listo = self._masc_listo, None
         if r is None or self._mascara is None:
             return
-        if r[0] == "calibrar":
-            self._mask_calibrate()
-        elif r[0] == "revisar":
-            self._mask_review(r[1], r[2])
+        if r[0] == "revisar":
+            self._mask_review(r[1])
         else:
             self._mask_fail(r[1])
-
-    def _mask_calibrate(self) -> None:
-        self._masc_fase = "calibrar"
-        self._masc_i = 0
-        self._mask_lbl.configure(text=t("demo_mask_calibrating"))
 
     def _mask_fail(self, msg: str) -> None:
         self._mask_off()
@@ -989,13 +992,13 @@ class DemoScreen(ctk.CTkFrame):
         self._auto = self._masc_auto_previo
         self._refresh_auto_label()
 
-    def _mask_review(self, frame: np.ndarray, umbrales) -> None:
+    def _mask_review(self, frame: np.ndarray) -> None:
         """La ventana donde se ve lo aprendido y se aprueba o se rechaza."""
         self._masc_fase = "revisar"
         self._mask_lbl.configure(text=t("demo_mask_review"))
         masc = self._mascara
         try:
-            vista = masc.gris.vista(frame, ancho=900)
+            vista = masc.vista(frame, lado=300)
         except Exception as e:
             self._mask_fail(str(e)[:60])
             return
@@ -1004,16 +1007,44 @@ class DemoScreen(ctk.CTkFrame):
         top.configure(fg_color=T.BG_DARK)
         top.attributes("-topmost", True)
         self._mask_top = top
-        img = Image.fromarray(cv2.cvtColor(vista, cv2.COLOR_BGR2RGB))
-        foto = ctk.CTkImage(light_image=img, dark_image=img, size=img.size)
         ctk.CTkLabel(top, text=t("demo_mask_window"), font=T.bold(T.FONT_MD),
                      text_color="#ff9a3c").pack(padx=14, pady=(12, 4))
-        ctk.CTkLabel(top, image=foto, text="").pack(padx=14)
-        u = max(umbrales) if umbrales else 0
-        ctk.CTkLabel(top, text=t("demo_mask_help") + "  " +
-                     t("demo_mask_threshold", u=f"{u:.1f}"),
-                     font=T.font(T.FONT_XS), text_color=T.TEXT_SEC,
-                     wraplength=880, justify="left").pack(padx=14, pady=6)
+        lab = ctk.CTkLabel(top, text="")
+        lab.pack(padx=14)
+
+        def pintar():
+            img = Image.fromarray(cv2.cvtColor(masc.vista(frame, lado=300),
+                                               cv2.COLOR_BGR2RGB))
+            lab._foto = ctk.CTkImage(light_image=img, dark_image=img, size=img.size)
+            lab.configure(image=lab._foto)
+
+        ctk.CTkLabel(top, text=t("demo_mask_help"), font=T.font(T.FONT_XS),
+                     text_color=T.TEXT_SEC, wraplength=880,
+                     justify="left").pack(padx=14, pady=6)
+        # los dos deslizadores, con la vista al instante
+        desl = ctk.CTkFrame(top, fg_color="transparent")
+        desl.pack(fill="x", padx=14, pady=(0, 4))
+        for col, (clave, desde, hasta, pasos, atr) in enumerate((
+                ("demo_mask_gap", 1, 10, 36, "holgura"),
+                ("demo_mask_ink", 6, 60, 54, "tinta_min"))):
+            et = ctk.CTkLabel(desl, text="", font=T.font(T.FONT_SM),
+                              text_color=T.TEXT_PRI, anchor="w")
+            et.grid(row=0, column=col, sticky="w", padx=6)
+
+            def mover(v, et=et, clave=clave, atr=atr):
+                v = float(v)
+                setattr(masc, atr, v if atr == "holgura" else v / 100.0)
+                et.configure(text=t(clave, v=f"{v:.1f}" if atr == "holgura" else f"{v:.0f}"))
+                if atr == "holgura":
+                    self._mask_hol.set(v)
+                pintar()
+
+            sl = ctk.CTkSlider(desl, from_=desde, to=hasta, number_of_steps=pasos,
+                               width=420, command=mover)
+            v0 = masc.holgura if atr == "holgura" else 100 * masc.tinta_min
+            sl.set(v0)
+            sl.grid(row=1, column=col, padx=6, sticky="ew")
+            mover(v0)
         fila = ctk.CTkFrame(top, fg_color="transparent")
         fila.pack(fill="x", padx=14, pady=(0, 12))
 
@@ -1024,6 +1055,10 @@ class DemoScreen(ctk.CTkFrame):
                 masc.aprobar("demo")
                 self._masc_fase = "activa"
                 self._mask_lbl.configure(text=t("demo_mask_ok"))
+                self._mask_hol.configure(state="normal")
+                self._mask_hol.set(masc.holgura)
+                self._mask_hol_lbl.configure(
+                    text=t("demo_mask_gap", v=f"{masc.holgura:.1f}"))
             else:
                 masc.rechazar()
                 self._mask_off()
@@ -1041,7 +1076,6 @@ class DemoScreen(ctk.CTkFrame):
                       font=T.bold(T.FONT_SM), fg_color=T.BG_INPUT,
                       text_color=T.TEXT_PRI, command=lambda: decidir(False)).pack(
             side="left", expand=True, fill="x", padx=4)
-        top._foto = foto        # que el GC no se la lleve
 
     # ── bucle ─────────────────────────────────────────────────────────────
     def _loop(self) -> None:
@@ -1055,7 +1089,7 @@ class DemoScreen(ctk.CTkFrame):
                 self._cal_left -= 1
                 self._cal_lbl.configure(
                     text=t("demo_calibrating") if self._cal_left else "")
-            elif self._masc_fase in ("aprender", "calibrar"):
+            elif self._masc_fase == "aprender":
                 self._mask_tick(frame)
             else:
                 self._auto_tick()

@@ -268,6 +268,29 @@ Cada casilla es sobre 96 cuadros con el fallo a la vista. Las falsas son sobre 4
    decide con la cámara.
 4. **Calibración asistida de la sensibilidad** al aprobar: subir hasta que la tela limpia marque y bajar un paso.
 
+### Corrección del 24-nov: las falsas alarmas dependen del rollo
+
+La medición de "0 falsas en 2,880 cuadros" era de un rollo (el 2) y de 15 s de una vuelta de 35 s. Con la vuelta completa
+de seis rollos más (0, 3, 4, 5, 6 y 7) y los 12 materiales, aprendiendo en el rollo 1 (`medir_vuelta.py`):
+
+- máscara calibrada: 3,803 de 38,736 cuadros (9.8 %), todos en los rollos 0, 3 y 7; en 4, 5 y 6, 0;
+- Patrón: 2,420 (6.2 %).
+
+Calibrar con el rollo que se aprendió no alcanza para otro rollo. No se sabe todavía por qué: la sospecha, sin comprobar,
+es la densidad de tinta, que cambia de rollo a rollo.
+
+La vista de revisión pesa ahora el panel derecho igual que el análisis: antes salía relieve en tela realista con la
+máscara en su lugar. Una máscara corrida 1 px ya no se nota; 2 px o más, sí.
+
+## Máscara de impresión (24-nov): la que usa la Demo
+
+`eyve/modules/mascara_impresion.py`. Solo la tinta, binaria y una por tinta, con holgura en píxeles (deslizador) y sin
+calibrar. Reemplaza a `MascaraColor` en la Demo; la vieja queda para `medir_*` y sus pruebas.
+
+Con el código final y rollos nunca vistos (aprende 24; 15 y 16; 12 materiales, una colocación por falla, holgura 4 px):
+falsas 57 de 8,376 cuadros, en 2 de 24 casos (rayas · canasta · negro); fantasma 24/24, aceite 24/24, salpicadura 24/24,
+raya 22/24, arruga 17/24, agujero 18/24, hilacha 1/24, franja sin tinta 0/24 e hilo jalado 0/24. Tela sintética.
+
 ## Propuesta para Polaridad (solo diseño, sin código)
 
 Hoy Polaridad decide con un solo rasgo: franja, punto o muesca. Si ese rasgo sale mal impreso o mal

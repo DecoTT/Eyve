@@ -146,6 +146,34 @@ check_true("la celda es la retícula de la tela (48 px de trabajo)",
 vista = m.vista(rollo("flores", "canasta", 2, seed=9).frame())
 check_true("hay algo que ver", vista.ndim == 3 and float(vista.std()) > 20)
 
+# El panel derecho: gris con la mascara en su lugar, aunque la tela sea realista
+# (arco, sesgo), y con relieve si esta corrida o es otro material.  Antes salia
+# el estampado siempre, y la ayuda mandaba rechazar una mascara buena.
+from eyve.demo.tela_real import TelaRealista
+tr = TelaRealista(motif="diamantes", weave="sarga", rollo=0, seed=5)
+bs = []
+for _ in range(24):
+    bs.append(tr.frame())
+    tr.advance(0.33)
+mr = MascaraAprendida()
+mr.aprender(bs)
+
+
+def relieve(frame):
+    der = mr.vista(frame, ancho=900)[:300, 600:900, 0].astype(float)
+    return float((abs(der - 127.5) > 64).mean())
+
+
+buena = relieve(tr.frame())
+otra = relieve(TelaRealista(motif="flores", weave="sarga", rollo=0, seed=5).frame())
+_fase = mr._fase
+mr._fase = lambda g, c: (lambda q: (q[0] + 4, q[1] + 2) + tuple(q[2:]))(_fase(g, c))
+corrida = relieve(tr.frame())
+mr._fase = _fase
+check_true("vista: en su lugar sale gris", buena < 0.02, f"{buena:.3f}")
+check_true("vista: corrida se nota", corrida > 0.05, f"{corrida:.3f}")
+check_true("vista: otro material se nota", otra > 0.10, f"{otra:.3f}")
+
 malo = rollo("flores", "canasta", 2, seed=11)
 malo.advance(2.0)
 fx, fy = malo.screen_to_fabric(480, 270)

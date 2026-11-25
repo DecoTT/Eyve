@@ -3,7 +3,7 @@
 La pantalla de demo con la tela realista y la mascara aprendida.
 
 Recorre lo que haria quien graba el video: prender la tela realista, aprender
-la mascara con tela buena, calibrarla, revisarla en su ventana y aprobarla, y
+la mascara con tela buena, revisarla en su ventana y aprobarla, y
 ver que una doble impresion sale marcada como "mascara".  Tambien que cambiar
 de tela tira la mascara (era de la tela anterior) y que rechazar la deja sin
 mascara.
@@ -111,21 +111,24 @@ with tempfile.TemporaryDirectory() as tmp:
     check("sin ninguno, YOLO se apaga", scr._model_path(), None)
 DS._MODELO_REAL, DS._MODELO_REAL_EMPAQUETADO = _dev, _emp
 
-print("\n[2] Aprender, calibrar, revisar y aprobar")
+print("\n[2] Aprender, revisar y aprobar")
 scr._auto = True
 scr._mask_learn_click()
 check("aprender calla el automatico", scr._auto, False)
 check("fase aprender", scr._masc_fase, "aprender")
 alimentar(DS._MASK_N * DS._MASK_CADA)
-check("con los cuadros juntos pasa a calibrar", esperar("calibrar"), "calibrar")
-alimentar(DS._CAL_N * DS._CAL_CADA)
-check("y despues a revisar", esperar("revisar"), "revisar")
+check("con los cuadros juntos pasa a revisar", esperar("revisar"), "revisar")
 check_true("se abrio la ventana de revision", scr._mask_top is not None and
            scr._mask_top.winfo_exists())
 check("aun sin aprobar no juzga", scr._mascara.lista, False)
+check("el deslizador de la pantalla espera a la aprobacion", scr._mask_hol.cget("state"), "disabled")
 scr._mask_decidir(True)
 check("aprobada: activa", scr._masc_fase, "activa")
 check_true("la mascara queda lista", scr._mascara.lista)
+check("el deslizador ya se puede mover", scr._mask_hol.cget("state"), "normal")
+scr._on_mask_hol(6.0)
+check("y cambia la holgura sin reaprobar", (scr._mascara.holgura, scr._mascara.lista), (6.0, True))
+scr._on_mask_hol(4.0)
 check("el automatico vuelve como estaba", scr._auto, True)
 
 print("\n[3] Una doble impresion sale como 'mascara'")
@@ -151,8 +154,6 @@ check("fase off", scr._masc_fase, "off")
 print("\n[5] Rechazar deja sin mascara")
 scr._mask_learn_click()
 alimentar(DS._MASK_N * DS._MASK_CADA)
-esperar("calibrar")
-alimentar(DS._CAL_N * DS._CAL_CADA)
 esperar("revisar")
 scr._mask_decidir(False)
 check("rechazada: off", scr._masc_fase, "off")

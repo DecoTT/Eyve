@@ -92,6 +92,12 @@ _ENGANCHE_REL = 0.85
 #: fracción del cuadro que debe calzar para medir el enganche sin lo que no calza
 _CALZA_MIN = 0.75
 
+#: Términos curvos de la pose, además de los seis afines: (eje del corrimiento,
+#: potencia de x, potencia de y).  El arco de trama es y² en el corrimiento a lo
+#: largo del viaje, y cada rollo trae el suyo: con la pose afín sola, la máscara
+#: aprendida en un rollo marcaba tela buena de otro (24-nov, `diag_rollo.py`).
+_CURVOS = ((0, 0, 2), (1, 2, 0))
+
 KIND_EXTRA = "tinta de más"
 KIND_FALTA = "falta tinta"
 
@@ -436,16 +442,18 @@ class MascaraAprendida:
         """
         Coordenadas de celda de cada píxel, para una pose.
 
-        La pose es (tx, ty) o (tx, ty, a, b, c, d): el material se corre
-        tx + a·x + b·y a lo ancho y ty + c·x + d·y a lo alto.  Con la
+        La pose es (tx, ty) o (tx, ty, a, b, c, d, curvos...): el material se
+        corre tx + a·x + b·y a lo ancho y ty + c·x + d·y a lo alto, más los
+        términos de `_CURVOS`.  Con la
         traslación sola, 0.3 grados de inclinación desde que se aprendió
         marcaban todos los cuadros: dos píxeles de deriva en la orilla.
         """
         g = self._geom
-        t = tuple(float(x) for x in t) + (0.0,) * (6 - len(t))
+        n = 6 + len(_CURVOS)
+        t = tuple(float(x) for x in t) + (0.0,) * (n - len(t))
         if g["t"] != t:
             i = g["inv"]
-            tx, ty, a, b, c, d = t
+            tx, ty, a, b, c, d = t[:6]
             u = g["u"] - np.float32(tx * i[0, 0] + ty * i[1, 0])
             v = g["v"] - np.float32(tx * i[0, 1] + ty * i[1, 1])
             if a or b or c or d:
@@ -454,6 +462,11 @@ class MascaraAprendida:
                          np.float32(b * i[0, 0] + d * i[1, 0]) * y)
                 v = v - (np.float32(a * i[0, 1] + c * i[1, 1]) * x +
                          np.float32(b * i[0, 1] + d * i[1, 1]) * y)
+            for (eje, px, py), q in zip(_CURVOS, t[6:]):
+                if q:
+                    m = g["cx"] ** px * g["cy"] ** py
+                    u = u - np.float32(q * i[eje, 0]) * m
+                    v = v - np.float32(q * i[eje, 1]) * m
             g["uv"] = (u - np.floor(u), v - np.floor(v))
             g["t"] = t
         return g["uv"]
@@ -510,7 +523,7 @@ class MascaraAprendida:
         h, w = g.shape
         p = np.array([float(x if x < w // 2 else x - w),
                       float(y if y < h // 2 else y - h),
-                      0.0, 0.0, 0.0, 0.0])
+                      ] + [0.0] * (4 + len(_CURVOS)))
 
         geo = self._geom
         sub = (slice(_MARGEN, h - _MARGEN, 2), slice(_MARGEN, w - _MARGEN, 2))
@@ -533,14 +546,15 @@ class MascaraAprendida:
             mad = float(np.median(np.abs(r))) * 1.4826 + 1e-4
             ok = np.abs(r) < (5.0 if borroso else 3.0) * mad
             exo, eyo, xo, yo, ro = ex[ok], ey[ok], cx[ok], cy[ok], r[ok]
-            j = np.stack([exo, eyo, exo * xo, exo * yo, eyo * xo, eyo * yo],
-                         axis=1)
+            j = np.stack([exo, eyo, exo * xo, exo * yo, eyo * xo, eyo * yo] +
+                         [(eyo if eje else exo) * xo ** px * yo ** py
+                          for eje, px, py in _CURVOS], axis=1)
             a = (j.T @ j).astype(np.float64)
             b = (j.T @ ro).astype(np.float64)
             # Con rayas el sistema casi no tiene rango: a lo largo de la raya
             # no hay nada que medir.  El término de Tikhonov deja quieta esa
             # dirección en vez de mandarla lejos.
-            a += np.eye(6) * (1e-3 * float(np.trace(a)) / 6.0 + 1e-9)
+            a += np.eye(len(a)) * (1e-3 * float(np.trace(a)) / len(a) + 1e-9)
             d = np.linalg.solve(a, b)
             # e(x) = celda(x - pose): subir la pose mueve la imagen, de ahí
             # el signo
@@ -1127,7 +1141,12 @@ class MascaraAprendida:
             gl = g / self._luz
             t = self._fase(gl, self._celda)
             r = gl - self._render(self._celda, t)
-            r = cv2.GaussianBlur(r - float(np.median(r)), (0, 0), 1.5)
+            r = r - float(np.median(r))
+            # Con el mismo peso que el análisis.  Sin él, en una tela con arco y
+            # sesgo la orilla de cada motivo salía en relieve aunque la máscara
+            # estuviera en su lugar, y la ayuda mandaba rechazar una buena.
+            # Corrida 2 px o más, u otro material, se sigue viendo; 1 px no.
+            r = cv2.GaussianBlur(r * self._render(self._peso, t), (0, 0), 1.5)
             v = (np.clip(0.5 + 8.0 * r, 0, 1) * 255).astype(np.uint8)
             s = min(v.shape)
             x = (v.shape[1] - s) // 2
