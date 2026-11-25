@@ -291,6 +291,13 @@ Con el código final y rollos nunca vistos (aprende 24; 15 y 16; 12 materiales, 
 falsas 57 de 8,376 cuadros, en 2 de 24 casos (rayas · canasta · negro); fantasma 24/24, aceite 24/24, salpicadura 24/24,
 raya 22/24, arruga 17/24, agujero 18/24, hilacha 1/24, franja sin tinta 0/24 e hilo jalado 0/24. Tela sintética.
 
+**Banda sin tinta y registro (25-nov).** Una franja sin tinta es débil por motivo pero se repite a lo largo: `_banda`
+promedia el faltante (cada tinta pesa por su confiabilidad) a lo largo del viaje y lo compara con las filas a un periodo.
+Dos tintas que se corren entre sí no son tinta de más: el exceso de otra tinta que la de la orilla más cercana se perdona hasta
+`registro` px. Nunca vistos (aprende 25; 17 y 18): falsas 15 de 8,376 cuadros, en 2 de 24 casos; franja 10/24.
+Comprobado que `registro` no esconde el fantasma: 44 de 50 con 0 y con 5 px. Lo que se probó y no sirvió: exigir más grosor
+(pierde raya y agujero) y pedir 2 px más allá de la holgura (no quita nada).
+
 ## Propuesta para Polaridad (solo diseño, sin código)
 
 Hoy Polaridad decide con un solo rasgo: franja, punto o muesca. Si ese rasgo sale mal impreso o mal

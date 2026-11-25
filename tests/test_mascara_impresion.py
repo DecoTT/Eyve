@@ -125,6 +125,41 @@ m3.analizar(p.frame())
 check_true("una franja ancha y fuerte sale como falta de tinta",
            any("falta" in t for t in m3.tipos), str(m3.tipos[:3]))
 
+print("\n[8] La franja sin tinta por defecto, a lo largo del viaje")
+m4 = aprender("diamantes", "sarga", "azul")
+m4.aprobar("x")
+buena = 0
+pb = tela("diamantes", "sarga", "azul", 3, 803)
+for _ in range(30):
+    pb.advance(0.5)
+    buena += bool(m4._banda(m4.mapa(pb.frame())))
+check("en tela buena la banda calla", buena, 0)
+vistas = 0
+for semilla in range(8):
+    p = tela("diamantes", "sarga", "azul", 3, 700 + semilla)
+    p._rng.seed(semilla)
+    fx, fy = p.screen_to_fabric(480, 100 + 45 * semilla)
+    p.falla("franja_sin_tinta", fx, fy, largo=700)
+    m4.analizar(p.frame())
+    vistas += any("falta" in t for t in m4.tipos)
+check_true("se ve donde cruza tinta", vistas >= 4, f"{vistas} de 8 (antes 0)")
+
+print("\n[9] Dos tintas sobrepuestas y corridas no son tinta de más")
+m5 = aprender("rayas", "canasta", "negro", rollo=24)
+m5.aprobar("x")
+check("el asomo del rosa junto al negro (rollo 15)", vuelta(tela("rayas", "canasta", "negro", 15, 815), m5), 0)
+marcados = 0
+for semilla in range(6):
+    p = tela("rayas", "canasta", "negro", 15, 900 + semilla)
+    p._rng.seed(semilla)
+    fx, fy = p.screen_to_fabric(480, 270)
+    p.doble_impresion(fx, fy, largo=500)
+    marcados += bool(m5.analizar(p.frame()))
+check_true("y el fantasma de ese material se sigue viendo", marcados >= 4, f"{marcados} de 6, en un solo cuadro")
+m5.registro = 0.0
+check_true("sin la tolerancia el asomo sale: no es que no haya nada",
+           vuelta(tela("rayas", "canasta", "negro", 15, 815), m5) > 0)
+
 print()
 if fails:
     print(f"FALLARON {len(fails)}: {fails}")

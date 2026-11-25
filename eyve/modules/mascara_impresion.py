@@ -38,6 +38,11 @@ _SIGMA_HILO = 2.0
 _SIGMA_APRENDER = 0.7
 #: orilla del cuadro que no se juzga (px)
 _ORILLA = 24
+#: banda de tinta faltante: escala a la que se busca, largo y alto de la ventana
+#: (px a esa escala) y lo que tiene que faltar, promediado, para marcarla
+_BANDA_ESC = 4
+_BANDA_LARGO, _BANDA_ALTO = 60, 3
+_BANDA_MIN = 0.23
 KIND_EXTRA, KIND_FALTA = _m.KIND_EXTRA, _m.KIND_FALTA
 
 
@@ -49,6 +54,11 @@ class MascaraImpresion:
         self.tinta_min = float(tinta_min)
         #: área mínima de una falla, en px del cuadro
         self.area_min = 90
+        #: tolerancia del registro entre dos tintas, px: una tinta que asoma por
+        #: debajo de la orilla de OTRA (sobreimpresión corrida) no es tinta de más
+        self.registro = 5.0
+        #: por donde viaja la tela; la banda de faltante se busca a lo largo
+        self.viaje = "x"
         self.base = _m.MascaraAprendida()
         self.estado = SIN_APRENDER
         self.aprobada_por = ""
@@ -203,6 +213,7 @@ class MascaraImpresion:
         self._pad = dict(dist=pad(self._dist), esperada=pad(self._esperada),
                          tintas=[(k, pad(a), pad(b)) for k, a, b in self._tintas])
         self._ncc = float(np.median([self._pose(c)[1] for c in cuadros[::3]]))
+        self._peso_tinta = self._pesos(cuadros)
         self.zona_tinta = float(mask.mean())
         self.estado = POR_APROBAR
         return inf
@@ -260,9 +271,88 @@ class MascaraImpresion:
         """Aprobada y sin tocar desde que se aprobó."""
         return self.estado == APROBADA and self._huella_aprobada == self.huella()
 
+    def _pesos(self, cuadros) -> np.ndarray:
+        """
+        Cuánto vale cada tinta al buscar un faltante largo.
+
+        Una tinta de poco contraste (rosa sobre blanco) da un faltante ruidoso;
+        pesa por la inversa de su varianza, medida en los cuadros buenos.
+        """
+        var = [[] for _ in self._tintas]
+        for c in cuadros[::3]:
+            mp = self.mapa(c)
+            if mp is None:
+                continue
+            for j, (dk, ok) in enumerate(mp[2]):
+                z = self._marco((dk < -1.0).astype(np.uint8)) > 0
+                if z.any():
+                    var[j].append(1.48 * float(np.median(np.abs(ok[z] - np.median(ok[z])))))
+        sig = np.array([np.median(v) if v else 1.0 for v in var])
+        w = 1.0 / np.maximum(sig, 0.03) ** 2
+        return (w / w.max()).astype(np.float32)
+
+    def _banda(self, mp) -> list:
+        """
+        Cajas donde falta tinta a lo largo del viaje.
+
+        Una franja sin tinta es angosta y débil en cada motivo, pero se repite
+        en toda la banda.  Se promedia el faltante a lo largo y se compara con
+        las filas a un periodo de la retícula: lo común (registro, luz) se
+        cancela y lo propio de esa banda se queda.  Donde la banda no cruza
+        tinta no hay nada que medir.
+        """
+        d, _, por = mp[:3]
+        F, (h, w) = _BANDA_ESC, d.shape
+        S = np.zeros((h // F, w // F), np.float32)
+        N = np.zeros_like(S)
+        for j, (dk, ok) in enumerate(por):
+            sel = self._marco((dk < -2.0).astype(np.uint8)).astype(np.float32) * self._peso_tinta[j]
+            S += cv2.resize(-ok * sel, (w // F, h // F), interpolation=cv2.INTER_AREA)
+            N += cv2.resize(sel, (w // F, h // F), interpolation=cv2.INTER_AREA)
+        dims = (_BANDA_LARGO, _BANDA_ALTO) if self.viaje == "x" else (_BANDA_ALTO, _BANDA_LARGO)
+        num = cv2.boxFilter(S, -1, dims, normalize=False, borderType=cv2.BORDER_CONSTANT)
+        den = cv2.boxFilter(N, -1, dims, normalize=False, borderType=cv2.BORDER_CONSTANT)
+        falta = float(np.mean(self._peso_tinta)) * 0.10 * _BANDA_LARGO * _BANDA_ALTO
+        hay = den > falta
+        a = np.where(hay, num / np.maximum(den, 1e-3), np.nan).astype(np.float32)
+        base = self.base._base * (self._malla(d.shape)["esc"] / F)
+        cols = []
+        for v in (base[1], -base[1], 2 * base[1], -2 * base[1], base[0] + base[1],
+                  -(base[0] + base[1]), base[1] - base[0], base[0] - base[1]):
+            dx, dy = int(round(v[0])), int(round(v[1]))
+            hh, ww = a.shape[0] - abs(dy), a.shape[1] - abs(dx)
+            if hh <= 0 or ww <= 0:
+                continue
+            b = np.full_like(a, np.nan)
+            b[max(0, dy):max(0, dy) + hh, max(0, dx):max(0, dx) + ww] = \
+                a[max(0, -dy):max(0, -dy) + hh, max(0, -dx):max(0, -dx) + ww]
+            cols.append(b)
+        if not cols:
+            return []
+        # mediana sin los vecinos que no existen: nanmedian tarda 20 ms y esto 3
+        c = np.sort(np.stack(cols), axis=0)                  # los NaN quedan al final
+        nv = np.isfinite(c).sum(axis=0)
+        lo = np.take_along_axis(c, np.maximum((nv - 1) // 2, 0)[None], 0)[0]
+        hi = np.take_along_axis(c, np.maximum(nv // 2, 0)[None], 0)[0]
+        rel = np.where(nv > 0, a - 0.5 * (lo + hi), 0.0)
+        rel[~np.isfinite(rel)] = 0.0
+        n, et, st, _ = cv2.connectedComponentsWithStats((rel > 0.6 * _BANDA_MIN).astype(np.uint8), 8)
+        out = []
+        for i in range(1, n):
+            x, y, ww, hh, _a = st[i]
+            if float(rel[et == i].max()) < _BANDA_MIN:
+                continue
+            # la ventana alarga y ensancha: se recorta a lo que falta de veras
+            if self.viaje == "x":
+                x, ww = x + _BANDA_LARGO // 4, max(1, ww - _BANDA_LARGO // 2)
+            else:
+                y, hh = y + _BANDA_LARGO // 4, max(1, hh - _BANDA_LARGO // 2)
+            out.append((int(x * F), int(y * F), int((x + ww) * F), int((y + hh) * F)))
+        return out
+
     # ── juzgar ─────────────────────────────────────────────────────────────
     def mapa(self, frame):
-        """(distancia a la orilla, tinta de más o de menos, lo mismo por tinta) o None si no calza."""
+        """(distancia a la orilla, tinta de más o de menos, lo mismo por tinta, cuánta de cada tinta) o None si no calza."""
         g = self._malla(frame.shape[:2])
         t, ncc = self._pose(frame)
         self._enganchada = ncc >= _m._ENGANCHE_REL * self._ncc
@@ -287,7 +377,7 @@ class MascaraImpresion:
         for k, dk, ek in self._pad["tintas"]:
             por_tinta.append((cv2.remap(dk, mx, my, cv2.INTER_LINEAR),
                               cant[..., k] - cv2.remap(ek, mx, my, cv2.INTER_LINEAR)))
-        return d, o - e, por_tinta
+        return d, o - e, por_tinta, cant
 
     def _mapas(self, u, v):
         th, tw = self._dist.shape
@@ -309,6 +399,9 @@ class MascaraImpresion:
                 if int(z[y:y + h, x:x + w].sum()) >= self.area_min:
                     self._regiones.append((int(x), int(y), int(x + w), int(y + h)))
                     self._tipos.append(tipo)
+        for caja in self._banda(mp):
+            self._regiones.append(caja)
+            self._tipos.append(KIND_FALTA)
         return list(self._regiones)
 
     def _marco(self, z):
@@ -317,8 +410,18 @@ class MascaraImpresion:
         return z
 
     def _extra(self, mp):
-        d, o = mp[:2]
-        return self._marco(((d > self.holgura) & (o > self.tinta_min)).astype(np.uint8))
+        d, o, por, cant = mp
+        z = (d > self.holgura) & (o > self.tinta_min)
+        if len(por) > 1 and self.registro > 0:
+            # el color de cada píxel, entre las tintas que hay, y la tinta de la
+            # orilla más cercana: si no es la misma, es lo que se asoma
+            k = np.array([k for k, _, _ in self._tintas])
+            can = cant[..., k]
+            dom = can.argmax(axis=2)
+            cerca = np.argmin(np.stack([a for a, _ in por]), axis=0)
+            asoma = (dom != cerca) & (can.max(axis=2) > 0.3) & (d <= self.holgura + self.registro)
+            z &= ~asoma
+        return self._marco(z.astype(np.uint8))
 
     def _falta(self, mp):
         z = np.zeros(mp[0].shape, np.uint8)
