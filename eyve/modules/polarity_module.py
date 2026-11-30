@@ -22,8 +22,14 @@ import numpy as np
 
 from eyve.inference.polarity import PolarityAnalyzer, PolarityResult
 from eyve.modules.base import InspectionModule, ModuleVerdict
-from eyve.modules.mascara_cara import (CaraSKU, MascaraCara, ResultadoCara,
+from collections import Counter
+
+from eyve.modules.mascara_cara import (AL_REVES, GIRADA_90, NO_CALZA, OK, REVISAR,
+                                       CaraSKU, MascaraCara, ResultadoCara,
                                        SIN_MASCARA)
+
+#: veredictos de un cuadro CLARO (la pieza se reconoció en alguna orientación)
+_CLAROS = (OK, AL_REVES, GIRADA_90)
 
 
 class PolarityModule(InspectionModule):
@@ -51,6 +57,8 @@ class PolarityModule(InspectionModule):
         #: las versiones de la cara de este SKU (método "mascara")
         self.cara = CaraSKU()
         self.ultimo_cara: Optional[ResultadoCara] = None
+        #: track -> veredictos por cuadro, mientras la pieza no se decide
+        self._votos: dict = {}
 
     # ── configuration (called from UI) ────────────────────────────────────
     def set_method(self, method: str) -> None:
@@ -128,20 +136,79 @@ class PolarityModule(InspectionModule):
             self._analyzer.reset_reference()
         self._last = None
         self.last_debug = None
+        self._votos = {}
 
     # ── per-track analysis (used with InstanceTracker) ────────────────────
     def _por_mascara(self, roi) -> PolarityResult:
         r = self.cara.analizar(roi)
         self.ultimo_cara = r
+        return self._resultado(r)
+
+    # ── método "mascara" en producción: varios cuadros por pieza ──────────
+    #: cuadros claros que tienen que coincidir para decidir una pieza
+    VOTOS_ACUERDO = 2
+    #: cuadros juzgados por pieza como máximo
+    VOTOS_MAX = 40
+
+    def votar(self, track_id: int, roi) -> Optional[PolarityResult]:
+        """
+        Un cuadro más de la pieza `track_id`; el resultado cuando ya hay.
+
+        Con la cinta corriendo, muchos cuadros salen barridos o con el brillo
+        de la lámpara encima (cinta real, 30-nov: 46 % de los cuadros no
+        calzaban, pero piezas sin un solo cuadro claro hubo 2 de 117, las dos
+        entrando al cuadro).  Un cuadro movido no decide: deciden los cuadros
+        CLAROS (OK, al revés, girada) cuando `VOTOS_ACUERDO` coinciden.  Una
+        pieza mala nunca dio un cuadro OK, ni en sintéticos ni en real.
+        """
+        if roi is None:
+            return None
+        try:
+            r = self.cara.analizar(roi)
+        except Exception:
+            return None
+        self.ultimo_cara = r
+        if r.veredicto == SIN_MASCARA:
+            return self._resultado(r)
+        vs = self._votos.setdefault(track_id, [])
+        vs.append(r)
+        claros = [x for x in vs if x.veredicto in _CLAROS]
+        if claros:
+            top = Counter(x.veredicto for x in claros).most_common(1)[0]
+            if top[1] >= self.VOTOS_ACUERDO:
+                return self._final(track_id)
+        if len(vs) >= self.VOTOS_MAX:
+            return self._final(track_id)
+        return None
+
+    def cerrar(self, track_id: int) -> Optional[PolarityResult]:
+        """La pieza se fue sin decidir: se decide con lo que hubo."""
+        if track_id not in self._votos:
+            return None
+        return self._final(track_id)
+
+    def _final(self, track_id: int) -> PolarityResult:
+        vs = self._votos.pop(track_id, [])
+        claros = [x for x in vs if x.veredicto in _CLAROS]
+        if not claros:
+            # ni un cuadro claro: mejor avisar que dejarla pasar
+            r = next((x for x in reversed(vs) if x.veredicto == NO_CALZA), vs[-1])
+            return self._resultado(r, f"{len(vs)} cuadros, ninguno claro")
+        c = Counter(x.veredicto for x in claros).most_common()
+        if len(c) > 1 and c[0][1] == c[1][1]:
+            r = ResultadoCara(veredicto=REVISAR, version=claros[-1].version)
+            return self._resultado(r, "los cuadros no coinciden")
+        r = next(x for x in reversed(claros) if x.veredicto == c[0][0])
+        return self._resultado(r)
+
+    def _resultado(self, r: ResultadoCara, nota: str = "") -> PolarityResult:
         sin = r.veredicto == SIN_MASCARA
         txt = r.texto + (f"  {r.version}" if r.version and not sin else "")
-        return PolarityResult(
-            method="mascara",
-            angle_deg=r.angulo,
-            confidence=1.0 if not sin else 0.0,
-            verdict_ok=None if sin else r.ok,
-            verdict_text=txt,
-        )
+        if nota:
+            txt += f" ({nota})"
+        return PolarityResult(method="mascara", angle_deg=r.angulo,
+                              confidence=0.0 if sin else 1.0,
+                              verdict_ok=None if sin else r.ok, verdict_text=txt)
 
     def analyze_roi(self, roi) -> Optional[PolarityResult]:
         """

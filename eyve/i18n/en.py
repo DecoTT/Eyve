@@ -601,7 +601,7 @@ STRINGS = {
     "cara_window": "Face mask: review and approve",
     "cara_info": "{n} parts used, {d} discarded, similarity {p}",
     "cara_anchors": "Anchors (what the decision uses)",
-    "cara_anchor_hint": "Anything that is not an anchor is not judged: date code and lot may change.",
+    "cara_anchor_hint": "Anything that is not an anchor is not judged: date code and lot may change. In red, what changes from part to part (the marking blob): not judged either.",
     "cara_t_impresion": "print",
     "cara_t_punto": "dot",
     "cara_gap": "Tolerance: {v} px",

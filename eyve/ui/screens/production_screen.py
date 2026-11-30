@@ -1855,14 +1855,29 @@ class ProductionScreen(CaraSelloMixin, ctk.CTkFrame):
                     #    sticky for the life of the track (no flicker)
                     pol_wrong = 0
                     if self._polarity.enabled:
+                        por_mascara = self._polarity.method == "mascara"
                         for tr in tracks:
                             if (tr.label == self._polarity.target_class
                                     and tr.needs_processing("polarity")):
+                                if por_mascara:
+                                    # varios cuadros por pieza: un cuadro
+                                    # movido no decide; sigue pendiente
+                                    res = self._polarity.votar(tr.id, tr.get_roi(frame))
+                                    if res is not None:
+                                        tr.set_result("polarity", res)
+                                    continue
                                 res = self._polarity.analyze_roi(tr.get_roi(frame))
                                 if res is not None:
                                     tr.set_result("polarity", res)
                                 else:
                                     tr.skip_module("polarity")
+                        if por_mascara:
+                            # la pieza se fue sin decidir: se decide con lo
+                            # que hubo, y si ninguno fue claro, no es OK
+                            for tr in self._tracker.last_expired:
+                                res = self._polarity.cerrar(tr.id)
+                                if res is not None and res.is_correct is False:
+                                    pol_wrong += 1
                         last_lbl = ""
                         for tr in tracks:
                             res = tr.get_result("polarity")

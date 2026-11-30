@@ -1,0 +1,93 @@
+{
+ "recortes": 3607,
+ "piezas_prueba": 119,
+ "paso_px": 335.5,
+ "cada": 15,
+ "anclas": [
+  [
+   "número de parte",
+   "impresion",
+   true
+  ],
+  [
+   "punto de pin 1",
+   "impresion",
+   true
+  ],
+  [
+   "logo",
+   "impresion",
+   true
+  ],
+  [
+   "texto 4",
+   "impresion",
+   false
+  ],
+  [
+   "texto 5",
+   "impresion",
+   false
+  ]
+ ],
+ "aprender": {
+  "piezas": 13,
+  "descartadas": 1,
+  "avisos": [
+   "1 pieza(s) no se parecen al resto y no se usaron (¿una al revés u otra pieza?)"
+  ]
+ },
+ "giro_0": {
+  "por_cuadro": {
+   "no_calza": 1285,
+   "ok": 936,
+   "revisar": 245
+  },
+  "por_pieza": {
+   "OK": 117,
+   "no calza con esta pieza": 2
+  },
+  "cuadros_para_decidir_mediana": 7.0
+ },
+ "giro_180": {
+  "por_cuadro": {
+   "no_calza": 1285,
+   "al_reves": 936,
+   "revisar": 245
+  },
+  "por_pieza": {
+   "al revés": 117,
+   "no calza con esta pieza": 2
+  },
+  "cuadros_para_decidir_mediana": 7.0
+ },
+ "giro_90": {
+  "por_cuadro": {
+   "no_calza": 1285,
+   "girada_90": 936,
+   "revisar": 245
+  },
+  "por_pieza": {
+   "girada 90 grados a la derecha": 117,
+   "no calza con esta pieza": 2
+  },
+  "cuadros_para_decidir_mediana": 7.0
+ },
+ "giro_270": {
+  "por_cuadro": {
+   "no_calza": 1285,
+   "girada_90": 936,
+   "revisar": 245
+  },
+  "por_pieza": {
+   "girada 90 grados a la izquierda": 117,
+   "no calza con esta pieza": 2
+  },
+  "cuadros_para_decidir_mediana": 7.0
+ },
+ "pockets_vacios": {
+  "revisar": 78,
+  "no_calza": 376,
+  "girada_90": 1
+ }
+}

@@ -6,7 +6,8 @@
   {
    "res": {
     "bueno_0": {
-     "ok": 300
+     "ok": 298,
+     "no_calza": 2
     },
     "bueno_180": {
      "al_reves": 100
@@ -30,8 +31,8 @@
      "no_calza": 100
     },
     "otro_lote_0": {
-     "no_calza": 99,
-     "ok": 1
+     "no_calza": 58,
+     "ok": 42
     }
    },
    "base": {
@@ -84,7 +85,7 @@
     "otro_lote_0": {
      "ok": 30
     },
-    "ms_otro_lote_0": 20.0,
+    "ms_otro_lote_0": 15.6,
     "bueno_0": {
      "ok": 30
     },
@@ -92,7 +93,7 @@
     "bueno_180": {
      "al_reves": 30
     },
-    "ms_bueno_180": 15.9
+    "ms_bueno_180": 15.3
    },
    "colada": {
     "descartadas": 1,
@@ -113,7 +114,7 @@
      true
     ],
     [
-     "texto 2",
+     "texto 3",
      "impresion",
      false
     ],
@@ -123,10 +124,10 @@
      true
     ]
    ],
-   "ms": 12.8,
-   "ms_p95": 43.5,
-   "piezas": 13,
-   "descartadas": 1
+   "ms": 21.7,
+   "ms_p95": 51.1,
+   "piezas": 12,
+   "descartadas": 2
   },
   {
    "res": {
@@ -155,9 +156,8 @@
      "no_calza": 100
     },
     "otro_lote_0": {
-     "no_calza": 97,
-     "ok": 1,
-     "revisar": 2
+     "no_calza": 21,
+     "ok": 79
     }
    },
    "base": {
@@ -209,15 +209,15 @@
     "otro_lote_0": {
      "ok": 30
     },
-    "ms_otro_lote_0": 16.7,
+    "ms_otro_lote_0": 9.3,
     "bueno_0": {
      "ok": 30
     },
-    "ms_bueno_0": 16.1,
+    "ms_bueno_0": 9.5,
     "bueno_180": {
      "al_reves": 30
     },
-    "ms_bueno_180": 16.5
+    "ms_bueno_180": 9.2
    },
    "colada": {
     "descartadas": 1,
@@ -238,7 +238,7 @@
      true
     ],
     [
-     "texto 2",
+     "texto 3",
      "impresion",
      false
     ],
@@ -248,8 +248,8 @@
      true
     ]
    ],
-   "ms": 17.7,
-   "ms_p95": 44.4,
+   "ms": 10.0,
+   "ms_p95": 16.4,
    "piezas": 14,
    "descartadas": 0
   },
@@ -280,9 +280,8 @@
      "no_calza": 100
     },
     "otro_lote_0": {
-     "no_calza": 95,
-     "revisar": 3,
-     "ok": 2
+     "no_calza": 19,
+     "ok": 81
     }
    },
    "base": {
@@ -335,18 +334,18 @@
     "otro_lote_0": {
      "ok": 30
     },
-    "ms_otro_lote_0": 7.8,
+    "ms_otro_lote_0": 9.2,
     "bueno_0": {
      "ok": 30
     },
-    "ms_bueno_0": 7.0,
+    "ms_bueno_0": 9.3,
     "bueno_180": {
      "al_reves": 30
     },
-    "ms_bueno_180": 7.2
+    "ms_bueno_180": 9.1
    },
    "colada": {
-    "descartadas": 2,
+    "descartadas": 1,
     "veredictos": {
      "ok": 30,
      "al_reves": 30
@@ -364,7 +363,7 @@
      true
     ],
     [
-     "texto 2",
+     "texto 3",
      "impresion",
      false
     ],
@@ -374,10 +373,10 @@
      true
     ]
    ],
-   "ms": 14.4,
-   "ms_p95": 22.2,
-   "piezas": 13,
-   "descartadas": 1
+   "ms": 9.6,
+   "ms_p95": 15.2,
+   "piezas": 12,
+   "descartadas": 2
   }
  ],
  "sello": [
@@ -401,7 +400,7 @@
    "vacio": {
     "ok": 100
    },
-   "ms": 6.9
+   "ms": 6.8
   },
   {
    "avisos": [],
@@ -423,7 +422,7 @@
    "vacio": {
     "ok": 100
    },
-   "ms": 14.7
+   "ms": 9.2
   },
   {
    "avisos": [],
@@ -445,7 +444,7 @@
    "vacio": {
     "ok": 100
    },
-   "ms": 10.1
+   "ms": 10.9
   }
  ]
 }

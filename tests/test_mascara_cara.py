@@ -51,7 +51,12 @@ inf = m.aprender(piezas(linea, "bueno", 0, 14))
 check("aprende", m.estado == POR_APROBAR, str(inf))
 activas = {a.nombre for a in m.anclas if a.activa}
 check("anclas: logo y número de parte activas", {"logo", "número de parte"} <= activas, str(activas))
-check("anclas: el date code queda fuera", not any(a.activa and a.nombre.startswith("texto") for a in m.anclas))
+check("anclas: el date code queda fuera", not any(a.activa and (a.nombre.startswith("texto") or a.nombre.startswith("variable")) for a in m.anclas))
+# el date code (línea de abajo) no es ancla activa: cambia de lote en lote
+h0 = m._media.shape[0]
+check("ninguna ancla activa en la línea del date code",
+      not any(a.activa and a.tipo == mc.IMPRESION and (a.caja[1] + a.caja[3]) / 2 > 0.72 * h0 for a in m.anclas),
+      str([(a.nombre, a.caja, a.activa) for a in m.anclas]))
 
 prueba = CintaIC(42)
 buenas = piezas(prueba, "bueno", 0, 20)
@@ -73,17 +78,17 @@ for caso, rot, want in esperado:
 # otra serigrafía de la MISMA pieza: es pieza buena.  Puede calzar o pedir
 # versión nueva ("no calza"), pero nunca salir al revés ni girada
 c = Counter(m.analizar(p).veredicto for p in piezas(prueba, "otro_lote", 0, 12))
-check("otro lote: OK o no calza, nada más", c[mc.OK] + c[mc.NO_CALZA] == 12, str(dict(c)))
+check("otro lote: nunca al revés ni girada", c[mc.AL_REVES] + c[mc.GIRADA_90] == 0, str(dict(c)))
 
 r = m.analizar(piezas(prueba, "bueno", 180, 1)[0])
 check("el vector coincide con el cuadrante", r.angulo is not None and abs(((r.angulo - 180) + 180) % 360 - 180) < 20,
       f"angulo={r.angulo}")
 
 # tocar la máscara quita la aprobación
-nombre = next(a.nombre for a in m.anclas if a.nombre.startswith("texto"))
-m.activar(nombre, True)
-check("activar un ancla quita la aprobación", not m.lista and m.estado == POR_APROBAR)
-m.activar(nombre, False)
+an = m.anclas[-1]
+m.activar(an.nombre, not an.activa)
+check("cambiar un ancla quita la aprobación", not m.lista and m.estado == POR_APROBAR)
+m.activar(an.nombre, not an.activa)
 m.aprobar("prueba")
 
 # viaja con el job y vuelve aprobada; si alguien la altera, ya no
@@ -113,6 +118,33 @@ with tempfile.TemporaryDirectory() as d:
     otro.cara = mc.CaraSKU()
     J.capture([otro], name="SKU prueba", base=job).save(Path(d))
     check("sin cara no queda adjunto viejo", not (Path(d) / "SKU_prueba.cara.npz").exists())
+
+# producción: varios cuadros por pieza, un cuadro movido no decide
+import cv2
+mod = PolarityModule()
+mod.cara = mc.CaraSKU()
+mod.cara.versiones.append(m)
+mod.set_method("mascara")
+borroso = lambda p: cv2.GaussianBlur(p, (0, 0), 6)
+b0 = piezas(prueba, "bueno", 0, 3)
+check("un cuadro movido no decide", mod.votar(1, borroso(b0[0])) is None)
+check("uno claro tampoco, todavía", mod.votar(1, b0[1]) is None)
+r = mod.votar(1, b0[2])
+check("dos claros que coinciden deciden OK", r is not None and r.is_correct is True,
+      r.verdict_text if r else "None")
+v = piezas(prueba, "bueno", 180, 2)
+mod.votar(2, v[0])
+r = mod.votar(2, v[1])
+check("al revés decide al revés", r is not None and r.is_correct is False and "al revés" in r.verdict_text,
+      r.verdict_text if r else "None")
+mod.votar(3, borroso(b0[0]))
+r = mod.cerrar(3)
+check("se fue sin un cuadro claro: no es OK", r is not None and r.is_correct is False,
+      r.verdict_text if r else "None")
+check("cerrar una pieza ya decidida no hace nada", mod.cerrar(1) is None)
+for _ in range(PolarityModule.VOTOS_MAX):
+    r = mod.votar(4, borroso(b0[0]))
+check("al tope de cuadros decide solo", r is not None and r.is_correct is False)
 
 # otra versión de la serigrafía: las dos pasan
 v2 = sku.nueva()

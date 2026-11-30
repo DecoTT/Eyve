@@ -600,7 +600,7 @@ STRINGS = {
     "cara_window": "Máscara de la cara: revisa y aprueba",
     "cara_info": "{n} piezas usadas, {d} descartadas, parecido {p}",
     "cara_anchors": "Anclas (lo que cuenta para decidir)",
-    "cara_anchor_hint": "Lo que no es ancla no se juzga: el date code y el lote pueden cambiar.",
+    "cara_anchor_hint": "Lo que no es ancla no se juzga: el date code y el lote pueden cambiar. En rojo, lo que cambia de pieza en pieza (la mancha de marcado): tampoco se juzga.",
     "cara_t_impresion": "impresión",
     "cara_t_punto": "punto",
     "cara_gap": "Holgura: {v} px",
