@@ -1,0 +1,135 @@
+# -*- coding: utf-8 -*-
+"""
+Polaridad con máscara: la cara del IC con anclas.
+
+Lo que tiene que cumplir, con IC sintéticos de otra línea (otro date code,
+otro punto, otra luz): OK en piezas buenas, "al revés" a 180, "girada 90" a
+90/270, "no calza" con otro número de parte, otra marca, la cara de abajo,
+pocket vacío y otra serigrafía; sin aprobar no juzga; tocar la máscara quita
+la aprobación; viaja con el job y vuelve aprobada; y una segunda versión
+aprobada hace pasar la otra serigrafía.
+"""
+import sys
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+
+import numpy as np
+
+from eyve.core import job as J
+from eyve.demo.cinta_ic import CintaIC, recorte
+from eyve.modules import mascara_cara as mc
+from eyve.modules.mascara import APROBADA, POR_APROBAR
+from eyve.modules.polarity_module import PolarityModule
+
+fails = []
+
+
+def check(name, cond, extra=""):
+    print(("  OK    " if cond else "  FALLA  ") + f"{name} {extra}")
+    if not cond:
+        fails.append(name)
+
+
+rng = np.random.default_rng(7)
+
+
+def piezas(c, caso, rot, n):
+    out = []
+    for _ in range(n):
+        e = c.escena(caso, rot)
+        out.append(recorte(e.img, e.caja, jitter=1.5, rng=rng))
+    return out
+
+
+linea = CintaIC(41)
+m = mc.MascaraCara(nombre="v1")
+inf = m.aprender(piezas(linea, "bueno", 0, 14))
+check("aprende", m.estado == POR_APROBAR, str(inf))
+activas = {a.nombre for a in m.anclas if a.activa}
+check("anclas: logo y número de parte activas", {"logo", "número de parte"} <= activas, str(activas))
+check("anclas: el date code queda fuera", not any(a.activa and a.nombre.startswith("texto") for a in m.anclas))
+
+prueba = CintaIC(42)
+buenas = piezas(prueba, "bueno", 0, 20)
+check("sin aprobar no juzga", all(m.analizar(p).veredicto == mc.SIN_MASCARA for p in buenas[:3]))
+m.aprobar("prueba")
+check("aprobada", m.lista)
+
+esperado = [("bueno", 0, mc.OK), ("bueno", 180, mc.AL_REVES), ("bueno", 90, mc.GIRADA_90),
+            ("bueno", 270, mc.GIRADA_90), ("otro_pn", 0, mc.NO_CALZA), ("otra_marca", 0, mc.NO_CALZA),
+            ("abajo", 0, mc.NO_CALZA), ("vacio", 0, mc.NO_CALZA)]
+for caso, rot, want in esperado:
+    ps = buenas if (caso, rot) == ("bueno", 0) else piezas(prueba, caso, rot, 12)
+    c = Counter(m.analizar(p).veredicto for p in ps)
+    # piezas MALAS que salen OK: cero, siempre
+    if want != mc.OK:
+        check(f"{caso} {rot}: ninguna sale OK", c[mc.OK] == 0, str(dict(c)))
+    check(f"{caso} {rot}: casi todas {want}", c[want] >= len(ps) - 1, str(dict(c)))
+
+# otra serigrafía de la MISMA pieza: es pieza buena.  Puede calzar o pedir
+# versión nueva ("no calza"), pero nunca salir al revés ni girada
+c = Counter(m.analizar(p).veredicto for p in piezas(prueba, "otro_lote", 0, 12))
+check("otro lote: OK o no calza, nada más", c[mc.OK] + c[mc.NO_CALZA] == 12, str(dict(c)))
+
+r = m.analizar(piezas(prueba, "bueno", 180, 1)[0])
+check("el vector coincide con el cuadrante", r.angulo is not None and abs(((r.angulo - 180) + 180) % 360 - 180) < 20,
+      f"angulo={r.angulo}")
+
+# tocar la máscara quita la aprobación
+nombre = next(a.nombre for a in m.anclas if a.nombre.startswith("texto"))
+m.activar(nombre, True)
+check("activar un ancla quita la aprobación", not m.lista and m.estado == POR_APROBAR)
+m.activar(nombre, False)
+m.aprobar("prueba")
+
+# viaja con el job y vuelve aprobada; si alguien la altera, ya no
+sku = mc.CaraSKU()
+sku.versiones.append(m)
+mod = PolarityModule()
+mod.cara = sku
+mod.set_method("mascara")
+mod.target_class = "IC"
+mod.enabled = True
+with tempfile.TemporaryDirectory() as d:
+    job = J.capture([mod], name="SKU prueba")
+    job.save(Path(d))
+    check("el adjunto se guarda", (Path(d) / "SKU_prueba.cara.npz").exists())
+    otro = PolarityModule()
+    J.apply(J.Job.load(Path(d) / "SKU_prueba.yaml"), [otro])
+    check("vuelve el método", otro.method == "mascara")
+    check("vuelve aprobada", len(otro.cara.listas) == 1 and otro.cara.listas[0].aprobada_por == "prueba")
+    res = otro.analyze_roi(piezas(prueba, "bueno", 180, 1)[0])
+    check("juzga después de cargar", res.is_correct is False and "al revés" in res.verdict_text, res.verdict_text)
+    # alterar el archivo: la huella ya no cuadra
+    m2 = mc.MascaraCara.de_bytes(m.a_bytes())
+    m2._media[5, 5] += 0.3
+    m3 = mc.MascaraCara.de_bytes(m2.a_bytes())
+    check("alterada no queda aprobada", not m3.lista and m3.estado != APROBADA)
+    # quitar la cara del módulo borra el adjunto al guardar
+    otro.cara = mc.CaraSKU()
+    J.capture([otro], name="SKU prueba", base=job).save(Path(d))
+    check("sin cara no queda adjunto viejo", not (Path(d) / "SKU_prueba.cara.npz").exists())
+
+# otra versión de la serigrafía: las dos pasan
+v2 = sku.nueva()
+v2.aprender(piezas(CintaIC(43), "otro_lote", 0, 14))
+v2.aprobar("prueba")
+c = Counter(sku.analizar(p).veredicto for p in piezas(prueba, "otro_lote", 0, 10))
+check("otro lote aprobado pasa", c[mc.OK] >= 9, str(dict(c)))
+c = Counter(sku.analizar(p).veredicto for p in buenas[:10])
+check("el lote de antes sigue pasando", c[mc.OK] >= 9, str(dict(c)))
+c = Counter(sku.analizar(p).veredicto for p in piezas(prueba, "bueno", 180, 6))
+check("al revés sigue al revés con dos versiones", c[mc.AL_REVES] >= 5 and c[mc.OK] == 0, str(dict(c)))
+
+# una al revés colada entre las buenas no se aprende
+mez = piezas(linea, "bueno", 0, 13) + piezas(linea, "bueno", 180, 1)
+m4 = mc.MascaraCara()
+i4 = m4.aprender(mez)
+check("una al revés entre las buenas se descarta", i4.descartadas >= 1, str(i4))
+
+print("\n" + ("TODO OK" if not fails else f"FALLAS: {fails}"))
+sys.exit(1 if fails else 0)

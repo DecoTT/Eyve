@@ -1,0 +1,451 @@
+{
+ "corridas": 3,
+ "n": 100,
+ "jitter_px": 1.5,
+ "polaridad": [
+  {
+   "res": {
+    "bueno_0": {
+     "ok": 300
+    },
+    "bueno_180": {
+     "al_reves": 100
+    },
+    "bueno_90": {
+     "girada_90": 50
+    },
+    "bueno_270": {
+     "girada_90": 50
+    },
+    "otro_pn_0": {
+     "no_calza": 100
+    },
+    "otra_marca_0": {
+     "no_calza": 100
+    },
+    "abajo_0": {
+     "no_calza": 100
+    },
+    "vacio_0": {
+     "no_calza": 100
+    },
+    "otro_lote_0": {
+     "no_calza": 99,
+     "ok": 1
+    }
+   },
+   "base": {
+    "bueno_0": {
+     "sin_decidir": 182,
+     "ok": 59,
+     "no_ok": 59
+    },
+    "bueno_180": {
+     "ok": 35,
+     "sin_decidir": 45,
+     "no_ok": 20
+    },
+    "bueno_90": {
+     "no_ok": 32,
+     "sin_decidir": 14,
+     "ok": 4
+    },
+    "bueno_270": {
+     "sin_decidir": 27,
+     "no_ok": 21,
+     "ok": 2
+    },
+    "otro_pn_0": {
+     "ok": 26,
+     "sin_decidir": 63,
+     "no_ok": 11
+    },
+    "otra_marca_0": {
+     "sin_decidir": 57,
+     "ok": 22,
+     "no_ok": 21
+    },
+    "abajo_0": {
+     "sin_decidir": 55,
+     "ok": 30,
+     "no_ok": 15
+    },
+    "vacio_0": {
+     "sin_decidir": 97,
+     "no_ok": 3
+    },
+    "otro_lote_0": {
+     "sin_decidir": 58,
+     "ok": 24,
+     "no_ok": 18
+    }
+   },
+   "versiones": {
+    "otro_lote_0": {
+     "ok": 30
+    },
+    "ms_otro_lote_0": 20.0,
+    "bueno_0": {
+     "ok": 30
+    },
+    "ms_bueno_0": 16.7,
+    "bueno_180": {
+     "al_reves": 30
+    },
+    "ms_bueno_180": 15.9
+   },
+   "colada": {
+    "descartadas": 1,
+    "veredictos": {
+     "ok": 30,
+     "al_reves": 30
+    }
+   },
+   "anclas": [
+    [
+     "número de parte",
+     "impresion",
+     true
+    ],
+    [
+     "logo",
+     "impresion",
+     true
+    ],
+    [
+     "texto 2",
+     "impresion",
+     false
+    ],
+    [
+     "punto",
+     "punto",
+     true
+    ]
+   ],
+   "ms": 12.8,
+   "ms_p95": 43.5,
+   "piezas": 13,
+   "descartadas": 1
+  },
+  {
+   "res": {
+    "bueno_0": {
+     "ok": 300
+    },
+    "bueno_180": {
+     "al_reves": 100
+    },
+    "bueno_90": {
+     "girada_90": 50
+    },
+    "bueno_270": {
+     "girada_90": 50
+    },
+    "otro_pn_0": {
+     "no_calza": 100
+    },
+    "otra_marca_0": {
+     "no_calza": 100
+    },
+    "abajo_0": {
+     "no_calza": 100
+    },
+    "vacio_0": {
+     "no_calza": 100
+    },
+    "otro_lote_0": {
+     "no_calza": 97,
+     "ok": 1,
+     "revisar": 2
+    }
+   },
+   "base": {
+    "bueno_0": {
+     "sin_decidir": 189,
+     "ok": 47,
+     "no_ok": 64
+    },
+    "bueno_180": {
+     "no_ok": 19,
+     "sin_decidir": 44,
+     "ok": 37
+    },
+    "bueno_90": {
+     "no_ok": 35,
+     "sin_decidir": 11,
+     "ok": 4
+    },
+    "bueno_270": {
+     "sin_decidir": 32,
+     "no_ok": 18
+    },
+    "otro_pn_0": {
+     "sin_decidir": 72,
+     "no_ok": 15,
+     "ok": 13
+    },
+    "otra_marca_0": {
+     "sin_decidir": 41,
+     "no_ok": 27,
+     "ok": 32
+    },
+    "abajo_0": {
+     "ok": 28,
+     "sin_decidir": 55,
+     "no_ok": 17
+    },
+    "vacio_0": {
+     "sin_decidir": 99,
+     "no_ok": 1
+    },
+    "otro_lote_0": {
+     "sin_decidir": 60,
+     "ok": 23,
+     "no_ok": 17
+    }
+   },
+   "versiones": {
+    "otro_lote_0": {
+     "ok": 30
+    },
+    "ms_otro_lote_0": 16.7,
+    "bueno_0": {
+     "ok": 30
+    },
+    "ms_bueno_0": 16.1,
+    "bueno_180": {
+     "al_reves": 30
+    },
+    "ms_bueno_180": 16.5
+   },
+   "colada": {
+    "descartadas": 1,
+    "veredictos": {
+     "ok": 30,
+     "al_reves": 30
+    }
+   },
+   "anclas": [
+    [
+     "número de parte",
+     "impresion",
+     true
+    ],
+    [
+     "logo",
+     "impresion",
+     true
+    ],
+    [
+     "texto 2",
+     "impresion",
+     false
+    ],
+    [
+     "punto",
+     "punto",
+     true
+    ]
+   ],
+   "ms": 17.7,
+   "ms_p95": 44.4,
+   "piezas": 14,
+   "descartadas": 0
+  },
+  {
+   "res": {
+    "bueno_0": {
+     "ok": 300
+    },
+    "bueno_180": {
+     "al_reves": 100
+    },
+    "bueno_90": {
+     "girada_90": 50
+    },
+    "bueno_270": {
+     "girada_90": 50
+    },
+    "otro_pn_0": {
+     "no_calza": 100
+    },
+    "otra_marca_0": {
+     "no_calza": 100
+    },
+    "abajo_0": {
+     "no_calza": 100
+    },
+    "vacio_0": {
+     "no_calza": 100
+    },
+    "otro_lote_0": {
+     "no_calza": 95,
+     "revisar": 3,
+     "ok": 2
+    }
+   },
+   "base": {
+    "bueno_0": {
+     "sin_decidir": 183,
+     "ok": 58,
+     "no_ok": 59
+    },
+    "bueno_180": {
+     "no_ok": 24,
+     "ok": 34,
+     "sin_decidir": 42
+    },
+    "bueno_90": {
+     "ok": 5,
+     "no_ok": 35,
+     "sin_decidir": 10
+    },
+    "bueno_270": {
+     "sin_decidir": 34,
+     "no_ok": 15,
+     "ok": 1
+    },
+    "otro_pn_0": {
+     "sin_decidir": 59,
+     "ok": 15,
+     "no_ok": 26
+    },
+    "otra_marca_0": {
+     "no_ok": 23,
+     "ok": 35,
+     "sin_decidir": 42
+    },
+    "abajo_0": {
+     "no_ok": 17,
+     "ok": 23,
+     "sin_decidir": 60
+    },
+    "vacio_0": {
+     "sin_decidir": 97,
+     "no_ok": 3
+    },
+    "otro_lote_0": {
+     "ok": 26,
+     "no_ok": 26,
+     "sin_decidir": 48
+    }
+   },
+   "versiones": {
+    "otro_lote_0": {
+     "ok": 30
+    },
+    "ms_otro_lote_0": 7.8,
+    "bueno_0": {
+     "ok": 30
+    },
+    "ms_bueno_0": 7.0,
+    "bueno_180": {
+     "al_reves": 30
+    },
+    "ms_bueno_180": 7.2
+   },
+   "colada": {
+    "descartadas": 2,
+    "veredictos": {
+     "ok": 30,
+     "al_reves": 30
+    }
+   },
+   "anclas": [
+    [
+     "número de parte",
+     "impresion",
+     true
+    ],
+    [
+     "logo",
+     "impresion",
+     true
+    ],
+    [
+     "texto 2",
+     "impresion",
+     false
+    ],
+    [
+     "punto",
+     "punto",
+     true
+    ]
+   ],
+   "ms": 14.4,
+   "ms_p95": 22.2,
+   "piezas": 13,
+   "descartadas": 1
+  }
+ ],
+ "sello": [
+  {
+   "avisos": [],
+   "bueno": {
+    "ok": 300
+   },
+   "hueco_A": {
+    "malo_franja_correcta": 100
+   },
+   "tenue_A": {
+    "malo_franja_correcta": 100
+   },
+   "hueco_B": {
+    "malo_franja_correcta": 100
+   },
+   "tenue_B": {
+    "malo_franja_correcta": 100
+   },
+   "vacio": {
+    "ok": 100
+   },
+   "ms": 6.9
+  },
+  {
+   "avisos": [],
+   "bueno": {
+    "ok": 300
+   },
+   "hueco_A": {
+    "malo_franja_correcta": 100
+   },
+   "tenue_A": {
+    "malo_franja_correcta": 100
+   },
+   "hueco_B": {
+    "malo_franja_correcta": 100
+   },
+   "tenue_B": {
+    "malo_franja_correcta": 100
+   },
+   "vacio": {
+    "ok": 100
+   },
+   "ms": 14.7
+  },
+  {
+   "avisos": [],
+   "bueno": {
+    "ok": 300
+   },
+   "hueco_A": {
+    "malo_franja_correcta": 100
+   },
+   "tenue_A": {
+    "malo_franja_correcta": 100
+   },
+   "hueco_B": {
+    "malo_franja_correcta": 100
+   },
+   "tenue_B": {
+    "malo_franja_correcta": 100
+   },
+   "vacio": {
+    "ok": 100
+   },
+   "ms": 10.1
+  }
+ ]
+}

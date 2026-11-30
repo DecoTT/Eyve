@@ -89,6 +89,8 @@ def exportar(proj: Project, job_name: str, destino: Path) -> Path:
         ref = job.ref_path(proj.paths.jobs)
         if ref.exists():
             zf.write(ref, f"jobs/{stem}.ref.npy")
+        for a in job.adjunto_paths(proj.paths.jobs):
+            zf.write(a, f"jobs/{a.name}")
     tmp.replace(destino)          # sin medio paquete si algo falla a la mitad
     log.info(f"Paquete de job: {destino}")
     return destino
@@ -116,7 +118,13 @@ def _miembros(m: dict) -> dict[str, str]:
     return {"project.yaml": "project.yaml", "classes.yaml": "classes.yaml",
             "models/best.pt": "models/best.pt",
             f"jobs/{stem}.yaml": f"jobs/{stem}.yaml",
-            f"jobs/{stem}.ref.npy": f"jobs/{stem}.ref.npy"}
+            f"jobs/{stem}.ref.npy": f"jobs/{stem}.ref.npy",
+            **{f"jobs/{stem}.{suf}": f"jobs/{stem}.{suf}" for suf in ADJUNTOS}}
+
+
+#: adjuntos de módulos que un paquete puede traer (lista cerrada: ningún
+#: nombre del ZIP decide qué se escribe)
+ADJUNTOS = ("cara.npz", "sello.npz")
 
 
 def _carpeta_libre(padre: Path, nombre: str) -> Path:

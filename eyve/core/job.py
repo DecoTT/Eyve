@@ -10,6 +10,8 @@ línea de conteo, con qué sensibilidad mira el Patrón. Eso es un job.
         jobs/
             SKU-1234.yaml
             SKU-1234.ref.npy      (sólo si el Patrón aprendió una referencia)
+            SKU-1234.cara.npz     (adjuntos de módulos: la cara aprobada de
+            SKU-1234.sello.npz     Polaridad con máscara, el sello de la cinta)
 
 Hasta 2.1.1 nada de esto se guardaba: al abrir Producción había que ponerlo
 todo de cero, y los cuatro deslizadores de persistencia del tracker —lo
@@ -60,6 +62,10 @@ SOURCE_DEFAULTS = {
 }
 
 
+#: sufijos válidos de un adjunto: palabra + .npz (nada de rutas)
+_ADJUNTO = re.compile(r"[a-z]+\.npz")
+
+
 def slug(nombre: str) -> str:
     """Nombre de archivo seguro para un SKU cualquiera."""
     s = _SLUG_MALO.sub("_", (nombre or "").strip()).strip("_")
@@ -85,6 +91,10 @@ class Job:
     #: la referencia aprendida del Patrón, si la hay. No va al YAML: se
     #: guarda al lado como .npy.
     reference_image: Optional[np.ndarray] = None
+    #: lo aprendido por los módulos que no cabe en YAML: sufijo -> bytes
+    #: ("cara.npz" -> las versiones de la cara). Va al lado como
+    #: <stem>.<sufijo>, igual que la referencia del Patrón.
+    adjuntos: dict = field(default_factory=dict)
     #: nombre del archivo en disco, sin extensión. No se serializa: lo fija
     #: save() o load(), y existe para que el .npy acompañe al .yaml aunque
     #: haya habido que desempatar el nombre.
@@ -149,6 +159,12 @@ class Job:
         stem = self._stem or slug(self.name)
         return Path(jobs_dir) / f"{stem}.ref.npy"
 
+    def adjunto_paths(self, jobs_dir: Path) -> list:
+        """Los adjuntos que este job tiene EN DISCO."""
+        stem = self._stem or slug(self.name)
+        return sorted(p for p in Path(jobs_dir).glob(f"{stem}.*.npz")
+                      if _ADJUNTO.fullmatch(p.name[len(stem) + 1:]))
+
     def save(self, jobs_dir: Path) -> Path:
         jobs_dir = Path(jobs_dir)
         jobs_dir.mkdir(parents=True, exist_ok=True)
@@ -166,6 +182,13 @@ class Job:
             # Sin referencia en memoria, el .npy de antes miente: cargarlo
             # devolvería una referencia que este job ya no usa.
             ref.unlink()
+        stem = self._stem
+        for viejo in self.adjunto_paths(jobs_dir):
+            if viejo.name[len(stem) + 1:] not in self.adjuntos:
+                viejo.unlink()      # lo que el módulo ya no tiene, no se queda
+        for suf, datos in self.adjuntos.items():
+            if _ADJUNTO.fullmatch(suf):
+                (jobs_dir / f"{stem}.{suf}").write_bytes(datos)
         log.info(f"Job guardado: {p}")
         return p
 
@@ -182,10 +205,16 @@ class Job:
                 job.reference_image = np.load(ref)
             except Exception:
                 log.warning(f"Job {job.name}: no se pudo leer {ref.name}")
+        for a in job.adjunto_paths(path.parent):
+            try:
+                job.adjuntos[a.name[len(job._stem) + 1:]] = a.read_bytes()
+            except OSError:
+                log.warning(f"Job {job.name}: no se pudo leer {a.name}")
         return job
 
     def delete(self, jobs_dir: Path) -> None:
-        for p in (self.yaml_path(jobs_dir), self.ref_path(jobs_dir)):
+        for p in (self.yaml_path(jobs_dir), self.ref_path(jobs_dir),
+                  *self.adjunto_paths(jobs_dir)):
             if p.exists():
                 p.unlink()
 
@@ -230,6 +259,11 @@ def capture(modulos, tracker=None, source: Optional[dict] = None,
         img = getattr(m, "reference_image", None)
         if img is not None:
             job.reference_image = img
+        if hasattr(m, "adjuntos"):
+            try:
+                job.adjuntos.update(m.adjuntos())
+            except Exception:
+                log.debug(f"job: {m.key} no entregó sus adjuntos", exc_info=True)
         if getattr(m, "calibrated", False):
             job.calibrated_at = datetime.now().isoformat()
     return job
@@ -250,6 +284,11 @@ def apply(job: Job, modulos, tracker=None) -> None:
             m.apply_config(cfg)
         except Exception:
             log.debug(f"job: {m.key} no aceptó su config", exc_info=True)
+        if hasattr(m, "cargar_adjuntos"):
+            try:
+                m.cargar_adjuntos(job.adjuntos)
+            except Exception:
+                log.debug(f"job: {m.key} no cargó sus adjuntos", exc_info=True)
         if job.reference_image is not None and hasattr(m, "load_reference_image"):
             try:
                 m.load_reference_image(job.reference_image)

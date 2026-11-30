@@ -66,8 +66,8 @@ SIN_MASCARA = "sin_mascara"
 #: lo que ve el operador (comillas rectas)
 TEXTO = {
     OK: "OK",
-    AL_REVES: "al revés (180°)",
-    GIRADA_90: "girada 90°",
+    AL_REVES: "al revés (180 grados)",
+    GIRADA_90: "girada 90 grados",
     NO_CALZA: "no calza con esta pieza",
     REVISAR: "revisar: cuadrante y vector no coinciden",
     SIN_MASCARA: "sin máscara aprobada",
@@ -76,7 +76,7 @@ TEXTO = {
 #: parecido mínimo (TM_CCOEFF_NORMED) de un ancla de impresión
 _PARECIDO_MIN = 0.55
 #: cuánto debajo del peor cuadro bueno puede quedar un ancla sin dejar de calzar
-_PARECIDO_MARGEN = 0.12
+_PARECIDO_MARGEN = 0.25
 #: búsqueda alrededor de donde se aprendió el ancla, fracción del lado mayor
 _BUSCA = 0.12
 #: el ángulo del vector puede apartarse esto del cuadrante (grados)
@@ -284,6 +284,20 @@ class MascaraCara:
         if not any(a.tipo == IMPRESION for a in self.anclas):
             inf.avisos.append("no se encontró impresión estable: marca las anclas a mano")
             return inf
+        # Segundo filtro, ya con anclas: una pieza al revés se parece a las
+        # buenas por fuera (cuerpo, patas) y a veces pasa el primero; en sus
+        # anclas no se parece.  Fuera antes de afinar plantillas y umbrales.
+        imp = [a for a in self.anclas if a.tipo == IMPRESION and a.activa]
+        sc = np.array([np.mean([self._en_su_lugar(g, a)[0] for a in imp]) for g in al])
+        fuera = sc < np.median(sc) - 0.15
+        if fuera.any() and (~fuera).sum() >= 4:
+            n = int(fuera.sum())
+            al = [g for g, f in zip(al, fuera) if not f]
+            inf.descartadas += n
+            inf.piezas = len(al)
+            inf.avisos.append(f"{n} pieza(s) no calzan en sus anclas y no se usaron (¿una al revés u otra pieza?)")
+            self._media = np.mean(al, axis=0).astype(np.float32)
+            self._tinta = np.mean([self._tinta_de(g) for g in al], axis=0).astype(np.float32)
         for a in self.anclas:
             if a.tipo == IMPRESION:
                 self._afinar(a, al)
@@ -313,7 +327,10 @@ class MascaraCara:
         fija = (estable > 0.8).astype(np.uint8)
         # una línea de texto es una ancla: se juntan las letras a lo ancho
         k = max(3, int(round(w * 0.05)))
-        unida = cv2.morphologyEx(fija, cv2.MORPH_CLOSE, np.ones((3, k), np.uint8))
+        # con lo que en promedio es tinta: un trazo fino (el anillo del logo)
+        # no sale estable en cada pieza, pero es del logo
+        base = fija | (self._tinta > 0.35).astype(np.uint8)
+        unida = cv2.morphologyEx(base, cv2.MORPH_CLOSE, np.ones((3, k), np.uint8))
         n, et, st, _ = cv2.connectedComponentsWithStats(unida, 8)
         dentro = self._interior(self._media)
         cajas = []
@@ -359,15 +376,19 @@ class MascaraCara:
                                     IMPRESION, caja, activa=(n_txt == 1)))
             else:
                 anclas.append(Ancla(f"marca {len(anclas) + 1}", IMPRESION, caja, activa=False))
-        p = self._zona_punto(al, fija)
+        p = self._zona_punto(al, fija, [a.caja for a in anclas])
         if p is not None:
             anclas.append(Ancla("punto", PUNTO, p))
         return anclas
 
-    def _zona_punto(self, al, fija):
+    def _zona_punto(self, al, fija, cajas=()):
         """La zona donde cae la mancha de pin 1 en las piezas buenas."""
         h, w = self._media.shape
         lejos = cv2.dilate(fija, np.ones((5, 5), np.uint8)) == 0
+        # lejos también de lo impreso (logo, número de parte, date code): el
+        # punto nunca va encima del texto
+        for x0, y0, x1, y1 in cajas:
+            lejos[max(0, y0 - 3):y1 + 3, max(0, x0 - 3):x1 + 3] = False
         lejos &= self._interior(self._media)
         cs, rs, nivel = [], [], []
         for g in al:
@@ -392,6 +413,12 @@ class MascaraCara:
                 if por_grupo[eg[int(cen[i][1]), int(cen[i][0])]] > 1:
                     continue
                 if max(st[i, 2], st[i, 3]) > 2.5 * min(st[i, 2], st[i, 3]):
+                    continue
+                # una mancha es llena; un anillo (lo que asoma de un logo) no
+                cn, _ = cv2.findContours((et == i).astype(np.uint8), cv2.RETR_EXTERNAL,
+                                         cv2.CHAIN_APPROX_SIMPLE)
+                casco = cv2.contourArea(cv2.convexHull(cn[0])) if cn else 0
+                if casco > 0 and area / casco < 0.75:
                     continue
                 fuerza = float(d[et == i].sum())
                 if mejor is None or fuerza > mejor[0]:
@@ -484,7 +511,9 @@ class MascaraCara:
                 le.append(self._peor_letra(parche, a))
             # por lo típico y no por la peor: una pieza rara entre las buenas
             # bajaba el umbral hasta dejar pasar otro número de parte
-            self._umbral[a.nombre] = float(max(_PARECIDO_MIN, np.percentile(ps, 10) - _PARECIDO_MARGEN))
+            # el parecido global es solo una puerta: depende de la escala y del
+            # giro que trae la pieza; lo fino lo deciden la letra y la tinta
+            self._umbral[a.nombre] = float(np.clip(np.percentile(ps, 10) - _PARECIDO_MARGEN, _PARECIDO_MIN, 0.65))
             self._area[a.nombre] = int(max(_AREA_MIN, 1.5 * np.percentile(ar, 90) + 2))
             self._letra[a.nombre] = float(np.clip(np.median(le) - _LETRA_MARGEN, _LETRA_MIN, 0.85))
 
@@ -520,12 +549,17 @@ class MascaraCara:
         """(tinta de más, tinta de menos) en px, más allá de la holgura."""
         if parche is None:
             return 999, 999
-        vista = (_tinta_parche(parche, self._signo) > _TINTA_MIN).astype(np.uint8)
+        tinta = _tinta_parche(parche, self._signo)
+        # dos umbrales: tinta de más tiene que ser tinta clara; para decir que
+        # FALTA tinta basta con un poco (un trazo fino marcado débil, como el
+        # anillo de un logo, no es un trazo que falte)
+        alta = (tinta > _TINTA_MIN).astype(np.uint8)
+        baja = (tinta > 0.5 * _TINTA_MIN).astype(np.uint8)
         m = self._mascara(a)
         r = max(0, int(math.ceil(self.holgura)))
         k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
-        de_mas = (vista & (cv2.dilate(m, k) == 0)).astype(np.uint8)
-        de_menos = (m & (cv2.dilate(vista, k) == 0)).astype(np.uint8)
+        de_mas = (alta & (cv2.dilate(m, k) == 0)).astype(np.uint8)
+        de_menos = (m & (cv2.dilate(baja, k) == 0)).astype(np.uint8)
         # cuenta la mancha más grande, no los píxeles sueltos: una letra que
         # adelgaza en toda su orilla no es una letra distinta
         return _mayor(de_mas), _mayor(de_menos)
@@ -763,6 +797,9 @@ class MascaraCara:
                              tam, interpolation=cv2.INTER_CUBIC)
             c = (60, 200, 90) if res.ok else (40, 40, 230)
             cv2.rectangle(der, (0, 0), (tam[0] - 1, tam[1] - 1), c, 3)
+            from eyve.core.texto_cv import put_text
+            cv2.rectangle(der, (3, tam[1] - 24), (tam[0] - 4, tam[1] - 4), (20, 20, 20), -1)
+            put_text(der, res.texto, (8, tam[1] - 9), cv2.FONT_HERSHEY_SIMPLEX, 0.45, c, 1, cv2.LINE_AA)
         return np.hstack([izq, cen, der])
 
     # ── disco ─────────────────────────────────────────────────────────────

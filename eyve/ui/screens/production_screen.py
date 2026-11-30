@@ -32,6 +32,8 @@ from eyve.core.texto_cv import ascii_cv, put_text, text_size
 from eyve.inference.tracker import InstanceTracker, RawDetection, TrackerConfig
 from eyve.modules import PolarityModule, CountingModule, PatternModule, AssemblyModule
 from eyve.modules.assembly_module import GLOVES as ASM_GLOVES, from_tracks
+from eyve.modules.sello_cinta import SealModule
+from eyve.ui.screens.prod_cara_sello import CaraSelloMixin
 from eyve.production.ok_nok_logic import decide, InspectionStatus, InspectionResult
 from eyve.production.production_session import ProductionSession
 from eyve.ui.components.dialogs import show_error
@@ -105,7 +107,7 @@ def _color_tint(hex_color: str, alpha: float = 0.15) -> str:
         return T.BG_INPUT
 
 
-class ProductionScreen(ctk.CTkFrame):
+class ProductionScreen(CaraSelloMixin, ctk.CTkFrame):
     def __init__(self, master, app: "EyveApp", **kwargs):
         super().__init__(master, fg_color=T.BG_DARK, **kwargs)
         self._app = app
@@ -141,6 +143,8 @@ class ProductionScreen(ctk.CTkFrame):
         self._counting = CountingModule()
         self._pattern = PatternModule()
         self._assembly = AssemblyModule()
+        self._sello = SealModule()
+        self._init_cara_sello()
         self._asm_learn_left = 0       # frames que faltan para aprender la referencia
         self._asm_last = ""
         #: fuente en vivo por URL (cámara IP, estación interactiva); manda
@@ -220,7 +224,8 @@ class ProductionScreen(ctk.CTkFrame):
     # comparten proyecto y modelo, y cada uno tiene su job.
 
     def _modulos(self):
-        return [self._polarity, self._counting, self._pattern, self._assembly]
+        return [self._polarity, self._counting, self._pattern, self._assembly,
+                self._sello]
 
     def _jobs_dir(self):
         """
@@ -523,6 +528,7 @@ class ProductionScreen(ctk.CTkFrame):
             sl.set(v)
             vlbl.configure(text=fmt(v))
 
+        self._apply_cara_sello_to_ui()
         self._refresh_count_rows()
         self._avisos_del_job()
 
@@ -779,6 +785,10 @@ class ProductionScreen(ctk.CTkFrame):
                                          font=T.font(T.FONT_XS), text_color=T.TEXT_DIM,
                                          wraplength=200, anchor="w")
         self._pol_status.pack(padx=12, anchor="w")
+        self._build_cara(parent)
+
+        # ── sello de la cinta ─────────────────────────────────────────────────
+        self._build_sello(parent)
 
         # ── counting module ───────────────────────────────────────────────────
         self._count_var = ctk.BooleanVar(value=False)
@@ -1211,6 +1221,7 @@ class ProductionScreen(ctk.CTkFrame):
     def _on_pol_method_change(self, method: str) -> None:
         self._polarity.set_method(method)
         self._rearm_polarity()
+        self._cara_visible()
 
     def _on_pol_ref_change(self, ref: str) -> None:
         self._polarity.set_reference(ref)
@@ -1501,6 +1512,13 @@ class ProductionScreen(ctk.CTkFrame):
         self._canvas.delete("meta_tmp")
         start, self._meta_start = self._meta_start, None
         self._meta_drawing = False
+        if self._meta_target == "sello":
+            if self._view is not None:
+                fw, fh, nw, nh, ox, oy = self._view
+                a = ((start[0] - ox) * fw / max(nw, 1), (start[1] - oy) * fh / max(nh, 1))
+                b = ((event.x - ox) * fw / max(nw, 1), (event.y - oy) * fh / max(nh, 1))
+                self._sello_rect(a, b)
+            return
         self._meta_btn.configure(fg_color=T.BG_INPUT, text_color=T.TEXT_PRI)
         if self._view is None:
             return
@@ -1736,6 +1754,7 @@ class ProductionScreen(ctk.CTkFrame):
         self._warming = False
         self._cam_starting = False
         self._polarity.reset()
+        self._sello.reset()
         self._mod_last_status = ""
         self._tracker.reset()
         self._counting.reset()
@@ -1829,6 +1848,7 @@ class ProductionScreen(ctk.CTkFrame):
                             # un modulo nunca tumba el bucle de produccion
                             log.debug(f"patron: {e}")
                     tracks = self._tracker.update(raw, frame)
+                    self._cara_tick(frame, tracks)
                     annotated = self._annotate_tracks(frame, tracks, inspection)
 
                     # ── polarity: analyze each instance ONCE, verdict is ──
@@ -1849,7 +1869,9 @@ class ProductionScreen(ctk.CTkFrame):
                             if res is None:
                                 continue
                             PolarityAnalyzer.draw_on_frame(annotated, tr.bbox, res)
-                            if res.quadrant is not None:
+                            if res.method == "mascara":
+                                last_lbl = f"#{tr.id} {res.verdict_text}"
+                            elif res.quadrant is not None:
                                 last_lbl = (f"#{tr.id} {res.side} "
                                             f"{res.confidence:.0%}")
                             if res.is_correct is False:
@@ -1920,6 +1942,10 @@ class ProductionScreen(ctk.CTkFrame):
                                 text=cs,
                                 text_color=(T.COLOR_NOK if not cv_.ok
                                             else T.ACCENT2))
+
+                    # ── sello de la cinta: las dos franjas, cuadro por cuadro ──
+                    inspection = self._sello_tick(frame, result.detections,
+                                                  annotated, inspection)
 
                     # ── Ensamble: partes contra la base, un veredicto por pieza ──
                     asm_closed = None

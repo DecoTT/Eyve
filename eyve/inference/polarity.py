@@ -89,9 +89,15 @@ class PolarityResult:
     side_scores: Optional[Dict[str, float]] = field(default=None, repr=False)
     debug_img:   Optional[np.ndarray]       = field(default=None, repr=False)
     expected_quadrant: Optional[int]        = None
+    #: método "mascara": el veredicto ya viene decidido (None = sin máscara
+    #: aprobada, no se juzga) y su texto para el operador
+    verdict_ok:   Optional[bool] = None
+    verdict_text: str            = ""
 
     @property
     def is_correct(self) -> Optional[bool]:
+        if self.method == "mascara":
+            return self.verdict_ok
         if self.expected_quadrant is None or self.quadrant is None:
             return None
         # Para método stripe: comparar por LADO, no por cuadrante exacto.
@@ -747,6 +753,13 @@ class PolarityAnalyzer:
                       result: "PolarityResult") -> np.ndarray:
         x1,y1,x2,y2 = bbox
         cx,cy = (x1+x2)//2,(y1+y2)//2
+        if getattr(result, "method", "") == "mascara":
+            col =((0,200,80) if result.verdict_ok else
+                   (50,50,210) if result.verdict_ok is False else (130,130,130))
+            cv2.rectangle(frame,(x1,y1),(x2,y2),col,3 if result.verdict_ok is False else 1)
+            put_text(frame,result.verdict_text or "?",(x1,y2+14),
+                     cv2.FONT_HERSHEY_SIMPLEX,0.40,col,1,cv2.LINE_AA)
+            return frame
         if result.quadrant is None:
             cv2.putText(frame,"POL ??",(x1,y1-5),cv2.FONT_HERSHEY_SIMPLEX,0.36,(100,100,100),1)
             return frame

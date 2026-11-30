@@ -122,8 +122,10 @@ def buscar_agujeros(frame: np.ndarray, claros: Optional[bool] = None,
                 continue
             if x == 0 or y == 0 or x + w >= g.shape[1] or y + h >= g.shape[0]:
                 continue                     # cortado por la orilla: centro malo
+            # un círculo da 1; un cuadrado (las patas de los IC, que también
+            # van en fila y a paso parejo) da 1.27
             circ = a / (math.pi * (max(w, h) / 2.0) ** 2)
-            if circ < 0.7:
+            if not 0.7 <= circ <= 1.1:
                 continue
             cand.append((cen[i], math.sqrt(a / math.pi)))
         if len(cand) < 2:
@@ -143,7 +145,9 @@ def buscar_agujeros(frame: np.ndarray, claros: Optional[bool] = None,
                 if dist.max() < 0.5 * r0:
                     break
                 en = np.delete(en, int(np.argmax(dist)), axis=0)
-            if len(en) >= 2 and (mejor is None or len(en) > len(mejor[0])):
+            # los agujeros son los círculos grandes de la escena: a igual fila,
+            # gana el radio
+            if len(en) >= 2 and (mejor is None or len(en) * r0 > len(mejor[0]) * mejor[1]):
                 mejor = (en, r0)
         if mejor is None:
             continue
