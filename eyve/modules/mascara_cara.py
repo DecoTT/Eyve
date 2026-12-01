@@ -601,6 +601,37 @@ class MascaraCara:
             anclas.append(Ancla("punto", PUNTO, p, activa=False))   # apagado: deciden logo y texto
         return anclas
 
+    @staticmethod
+    def _separar(anclas: List[Ancla]) -> List[Ancla]:
+        """
+        Las cajas para DIBUJAR, sin encimarse: el margen de 4 px de cada caja
+        hacía que el número de parte entrara en la del logo.  Se recorta la
+        más chica, del lado donde se enciman menos.  Solo en la vista: para
+        juzgar, ese margen le da contexto al logo (recortado, la simulación de
+        Producción bajó de 135 a 125 piezas OK, 1-dic).
+        """
+        cajas = [list(a.caja) for a in anclas]
+        area = lambda c: (c[2] - c[0]) * (c[3] - c[1])
+        for i in range(len(cajas)):
+            for j in range(i + 1, len(cajas)):
+                a, b = cajas[i], cajas[j]
+                ix = min(a[2], b[2]) - max(a[0], b[0])
+                iy = min(a[3], b[3]) - max(a[1], b[1])
+                if ix <= 0 or iy <= 0:
+                    continue
+                chica, otra = (a, b) if area(a) <= area(b) else (b, a)
+                if ix <= iy:
+                    if chica[0] < otra[0]:
+                        chica[2] = otra[0]
+                    else:
+                        chica[0] = otra[2]
+                else:
+                    if chica[1] < otra[1]:
+                        chica[3] = otra[1]
+                    else:
+                        chica[1] = otra[3]
+        return [Ancla(a.nombre, a.tipo, tuple(c), a.activa) for a, c in zip(anclas, cajas)]
+
     def _zona_punto(self, al, fija, cajas=()):
         """La zona donde cae la mancha de pin 1 en las piezas buenas."""
         h, w = self._media.shape
@@ -1165,7 +1196,7 @@ class MascaraCara:
             q = cv2.resize(self._quita, tam, interpolation=cv2.INTER_NEAREST) > 0
             izq[q] = (0.55 * izq[q] + 0.45 * np.array([60, 60, 200])).astype(np.uint8)
         col = {IMPRESION: (60, 200, 90), PUNTO: (0, 170, 255)}
-        for a in self.anclas:
+        for a in self._separar(self.anclas):
             x0, y0, x1, y1 = (int(v * esc) for v in a.caja)
             c = col[a.tipo] if a.activa else (110, 110, 110)
             cv2.rectangle(izq, (x0, y0), (x1, y1), c, 1 if not a.activa else 2)
