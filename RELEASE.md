@@ -459,8 +459,38 @@ Checklist de esta versión:
       doble clic en `run.bat`.
 - [ ] Sin mirar a ojo: el recuadro magenta y las etiquetas en Producción con
       cámara real; lo cubren las pruebas.
-- [ ] Push de `main`, tag `v2.1.7` y `gh release create v2.1.7 --latest`.
+- [x] No se publicó como 2.1.7: sale dentro de la 2.1.8 (§13).
+
+## 13. Versión 2.1.8 (30-nov-2026)
+
+La 2.1.7 nunca se publicó: la 2.1.8 es la primera versión pública con todo lo
+de la 2.1.7 más las máscaras (rama `mascaras-proto` y
+`claude/polaridad-mascara-a2a01c`). Se saltó el número 2.1.7 para que una PC
+con una 2.1.7 local (grabaciones, expo) sí vea la actualización. Notas:
+`Release
+otas_2.1.8.md`.
+
+Qué entra, además de la 2.1.7: máscara de impresión en la Demo (tela realista
+con su YOLO, `eyve/demo/modelo/best_real.pt`, que el build copia de
+`projects/Demo_Textil_Real`), Polaridad con máscara (`mascara_cara.py`,
+medición en `mascaras/POLARIDAD.md`), Sello de cinta (`sello_cinta.py`, solo
+sintético) y adjuntos de módulos en el job y en el `.eyvejob`.
+
+Motivo: GDL hace la prueba de Polaridad con máscara con cámara, y el video 25
+(máscara de impresión, ya subido) dice que viene en la pantalla Demo.
+
+Checklist de esta versión:
+
+- [x] `eyve/__init__.py` → `__version__ = "2.1.8"`; `$Version = "2.1.8"`.
+- [x] Suite rápida en verde (30-nov, 43 de 43; la de YOLO se salta en el
+      modo rápido). La completa pasó en `414da6a`, según la sesión de
+      polaridad. Ojo: con la salida redirigida a archivo hay que poner
+      `PYTHONIOENCODING=utf-8`, o 11 suites fallan al imprimir una flecha.
+- [x] ZIP: 11.14 MB, 84 archivos, con `best.pt` y `best_real.pt`, SHA-256
+      `c247599fe63aca3d2fa5ca803f3e8699496cf29c90371994f78928a3757283c6`.
+- [ ] Push de `main`, tag `v2.1.8` y `gh release create v2.1.8 --latest`.
 - [ ] Verificado contra lo publicado.
+- [ ] Prueba fría desde el ZIP y prueba con cámara: las hace GDL.
 
 ## Lo que NO hay que hacer
 
