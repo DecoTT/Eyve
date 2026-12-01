@@ -496,7 +496,7 @@ Checklist de esta versión:
       una 2.1.6 y a una 2.1.7, no a una 2.1.8.
 - [ ] Prueba fría desde el ZIP y prueba con cámara: las hace GDL.
 
-## 14. Versión 2.1.9 (1-dic-2026)
+## 14. Versión 2.1.9 — PUBLICADA (1-dic-2026)
 
 Arreglo de Polaridad con máscara en Producción (commits `cf09021` y `dcfb73a`
 de `claude/polaridad-mascara-a2a01c`). En la 2.1.8 la app aprendía la cara con
@@ -522,8 +522,12 @@ Checklist de esta versión:
       piezas juzgadas "OK v1".
 - [x] ZIP: 11.15 MB, 84 archivos, con `best.pt` y `best_real.pt`, SHA-256
       `6e7f7448e960264cc58aa2c3c89aa391c5675f2d4415d100a51ceb111e30cc55`.
-- [ ] Push de `main`, tag `v2.1.9` y `gh release create v2.1.9 --latest`.
-- [ ] Verificado contra lo publicado (API, SHA del ZIP bajado, `is_newer`).
+- [x] Push de `main` (`0c7b235`), tag `v2.1.9` y `gh release create v2.1.9
+      --latest` (1-dic): <https://github.com/DecoTT/Eyve/releases/tag/v2.1.9>
+- [x] Verificado contra lo publicado: la API marca v2.1.9 como latest, sin
+      draft ni prerelease, con los dos assets; el ZIP bajado de
+      `releases/latest/download/` da el mismo SHA-256; `is_newer` la ofrece a
+      una 2.1.8 y a una 2.1.6, no a una 2.1.9.
 - [ ] Prueba con cámara: GDL.
 
 ## Lo que NO hay que hacer
