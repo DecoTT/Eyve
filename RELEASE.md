@@ -488,8 +488,12 @@ Checklist de esta versión:
       `PYTHONIOENCODING=utf-8`, o 11 suites fallan al imprimir una flecha.
 - [x] ZIP: 11.14 MB, 84 archivos, con `best.pt` y `best_real.pt`, SHA-256
       `c247599fe63aca3d2fa5ca803f3e8699496cf29c90371994f78928a3757283c6`.
-- [ ] Push de `main`, tag `v2.1.8` y `gh release create v2.1.8 --latest`.
-- [ ] Verificado contra lo publicado.
+- [x] Push de `main` (`9199358`), tag `v2.1.8` y `gh release create v2.1.8
+      --latest` (30-nov): <https://github.com/DecoTT/Eyve/releases/tag/v2.1.8>
+- [x] Verificado contra lo publicado: la API marca v2.1.8 como latest, sin
+      draft ni prerelease, con los dos assets; el ZIP bajado de
+      `releases/latest/download/` da el mismo SHA-256; `is_newer` la ofrece a
+      una 2.1.6 y a una 2.1.7, no a una 2.1.8.
 - [ ] Prueba fría desde el ZIP y prueba con cámara: las hace GDL.
 
 ## Lo que NO hay que hacer
