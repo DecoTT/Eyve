@@ -43,7 +43,8 @@ class CaraSelloMixin:
     def _init_cara_sello(self) -> None:
         self._cara_buf: Optional[list] = None      # recortes mientras aprende
         self._cara_ids: set = set()
-        self._cara_listo = None                    # lo que deja el hilo
+        self._cara_cand: dict = {}                 # track -> [veces quieta, nitidez, recorte]
+        self._cara_listo = None                   # lo que deja el hilo
         self._cara_pend = None                     # versión por aprobar
         self._sello_left = 0
         self._sello_buf: list = []
@@ -109,22 +110,17 @@ class CaraSelloMixin:
         self._polarity.set_method("mascara")
         self._polarity.enabled = True
         self._pol_var.set(True)
-        self._cara_buf, self._cara_ids = [], set()
+        self._cara_buf, self._cara_ids, self._cara_cand = [], set(), {}
         self._refresh_cara()
 
     def _cara_tick(self, frame, tracks) -> None:
-        """Junta una pieza por track (no la misma pieza veinte veces)."""
+        """Junta piezas QUIETAS, una por track (ver PolarityModule.juntar_cara)."""
         self._last_frame = frame
         self._cara_poll()
         if self._cara_buf is None:
             return
-        for tr in tracks:
-            if (tr.label == self._polarity.target_class and tr.confirmed
-                    and tr.id not in self._cara_ids):
-                roi = tr.get_roi(frame)
-                if roi is not None and roi.size and min(roi.shape[:2]) >= 24:
-                    self._cara_ids.add(tr.id)
-                    self._cara_buf.append(roi.copy())
+        self._polarity.juntar_cara(tracks, frame, self._cara_buf, self._cara_ids,
+                                   self._cara_cand)
         if len(self._cara_buf) < self._polarity.CARA_PIEZAS:
             if len(self._cara_buf) != getattr(self, "_cara_k", -1):
                 self._cara_k = len(self._cara_buf)
@@ -179,6 +175,14 @@ class CaraSelloMixin:
             info += "\n" + "\n".join(inf.avisos)
         ctk.CTkLabel(top, text=info, font=T.font(T.FONT_XS), text_color=T.TEXT_SEC,
                      justify="left").pack(padx=14)
+        alertas = list(getattr(inf, "alertas", []) or [])
+        if alertas:
+            # lo primero que se lee: así como salió, no hay que aprobarla
+            txt = "\n".join([t("cara_bad_title")] + ["• " + a for a in alertas]
+                            + [t("cara_bad_hint")])
+            ctk.CTkLabel(top, text=txt,
+                         font=T.bold(T.FONT_XS), text_color=T.COLOR_NOK, justify="left",
+                         wraplength=520).pack(padx=14, pady=(4, 0))
         lab = ctk.CTkLabel(top, text="")
         lab.pack(padx=14, pady=4)
 
@@ -216,7 +220,9 @@ class CaraSelloMixin:
         sl.set(m.holgura)
         sl.pack(side="left", fill="x", expand=True)
 
-        quien = self._fila_aprobar(top, lambda nombre: aprobar(nombre), lambda: rechazar())
+        quien = self._fila_aprobar(top, lambda nombre: aprobar(nombre), lambda: rechazar(),
+                                   alertas=bool(alertas),
+                                   otra_vez=lambda: (rechazar(), self._cara_learn_click()))
 
         def aprobar(nombre):
             try:
@@ -237,7 +243,21 @@ class CaraSelloMixin:
 
         pintar()
 
-    def _fila_aprobar(self, top, aprobar, rechazar):
+    def _fila_aprobar(self, top, aprobar, rechazar, alertas: bool = False, otra_vez=None):
+        """
+        Quién aprueba, Aprobar y Rechazar.  Con alertas, lo fácil es aprender
+        de nuevo: Aprobar queda gris y apagado hasta marcar que se aprueba
+        aunque salió mal.
+        """
+        forzar = None
+        if alertas:
+            arriba = ctk.CTkFrame(top, fg_color="transparent")
+            arriba.pack(fill="x", padx=14, pady=(6, 0))
+            if otra_vez is not None:
+                ctk.CTkButton(arriba, text=t("cara_relearn"), height=30,
+                              fg_color=T.ACCENT, text_color="#000", font=T.bold(T.FONT_XS),
+                              command=otra_vez).pack(side="left")
+            forzar = ctk.BooleanVar(value=False)
         fila = ctk.CTkFrame(top, fg_color="transparent")
         fila.pack(fill="x", padx=14, pady=(6, 12))
         ctk.CTkLabel(fila, text=t("cara_who"), font=T.font(T.FONT_XS),
@@ -251,12 +271,24 @@ class CaraSelloMixin:
                 quien.configure(border_color=T.WARN)
                 return
             aprobar(nombre)
-        ctk.CTkButton(fila, text=t("cara_approve"), width=90, height=28,
-                      fg_color=T.ACCENT, text_color="#000", font=T.bold(T.FONT_XS),
-                      command=ok).pack(side="left", padx=4)
+        btn = ctk.CTkButton(fila, text=t("cara_approve"), width=90, height=28,
+                            fg_color=T.ACCENT, text_color="#000", font=T.bold(T.FONT_XS),
+                            command=ok)
+        btn.pack(side="left", padx=4)
         ctk.CTkButton(fila, text=t("cara_reject"), width=90, height=28,
                       fg_color=T.BG_INPUT, font=T.font(T.FONT_XS),
                       command=rechazar).pack(side="left", padx=4)
+        if forzar is not None:
+            btn.configure(state="disabled", fg_color=T.BG_INPUT, text_color=T.TEXT_DIM)
+
+            def cambia():
+                if forzar.get():
+                    btn.configure(state="normal", fg_color=T.WARN, text_color="#000")
+                else:
+                    btn.configure(state="disabled", fg_color=T.BG_INPUT, text_color=T.TEXT_DIM)
+            ctk.CTkCheckBox(top, text=t("cara_force"), variable=forzar, command=cambia,
+                            font=T.font(T.FONT_XS), text_color=T.WARN).pack(anchor="w", padx=14,
+                                                                            pady=(0, 12))
         return quien
 
     # ── sello de la cinta ─────────────────────────────────────────────────

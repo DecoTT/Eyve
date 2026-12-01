@@ -1820,6 +1820,12 @@ class ProductionScreen(CaraSelloMixin, ctk.CTkFrame):
                 self._worker.push_frame(frame)
                 result = self._worker.get_result()
                 if result is not None:
+                    # Las cajas son del cuadro que YOLO vio, no del que acaba
+                    # de leer la fuente: con la cinta corriendo hay cuadros de
+                    # diferencia, y la caja (y el recorte de Polaridad) salía
+                    # corrida respecto del IC (toma del video 26, 1-dic).
+                    if result.frame is not None:
+                        frame = result.frame
                     proj = self._app.get_project()
                     ok_cls  = proj.ok_classes  if proj else []
                     nok_cls = proj.nok_classes if proj else []
@@ -1861,8 +1867,14 @@ class ProductionScreen(CaraSelloMixin, ctk.CTkFrame):
                                     and tr.needs_processing("polarity")):
                                 if por_mascara:
                                     # varios cuadros por pieza: un cuadro
-                                    # movido no decide; sigue pendiente
-                                    res = self._polarity.votar(tr.id, tr.get_roi(frame))
+                                    # movido no decide; sigue pendiente.  El
+                                    # recorte es con la caja de YOLO de este
+                                    # cuadro (la del tracker va suavizada y
+                                    # atrasada); entera dentro de la imagen.
+                                    roi = tr.det_roi(frame)
+                                    if roi is None:
+                                        continue
+                                    res = self._polarity.votar(tr.id, roi)
                                     if res is not None:
                                         tr.set_result("polarity", res)
                                     continue

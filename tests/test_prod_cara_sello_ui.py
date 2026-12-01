@@ -70,13 +70,18 @@ scr = app._screens["nav_production"]
 scr._pro_ok = True
 
 
-class Track:
-    """Lo que el bucle le da a _cara_tick: un track confirmado con su recorte."""
-    def __init__(self, i, roi):
-        self.id, self.label, self.confirmed, self._roi = i, "IC", True, roi
+from eyve.inference.tracker import RawDetection, TrackedInstance
 
-    def get_roi(self, frame):
-        return self._roi
+
+def track(caja, moviendo=0, veces=1):
+    """Un track del tracker de la app: confirmado, visto `veces` cuadros."""
+    x1, y1, x2, y2 = caja
+    tr = TrackedInstance(RawDetection("IC", 0.9, x1 - moviendo, y1, x2 - moviendo, y2))
+    tr.confirmed = True
+    for k in range(veces):
+        tr.update(RawDetection("IC", 0.9, x1 - moviendo * (veces - 1 - k), y1,
+                               x2 - moviendo * (veces - 1 - k), y2))
+    return tr
 
 
 def ventana():
@@ -109,13 +114,20 @@ scr._cara_learn_click()
 check("aprender enciende Polaridad", scr._polarity.enabled and scr._pol_var.get())
 c = ci.CintaIC(61)
 frame = c.escena("bueno", 0).img
-roi_buena = []
+# una pieza que se mueve (la cinta corriendo) no se junta, aunque pase muchas veces
+e = c.escena("bueno", 0)
+mov = track(e.caja, moviendo=9, veces=2)
+for _ in range(6):
+    scr._cara_tick(e.img, [mov])
+check("la pieza en movimiento no se junta", len(scr._cara_buf) == 0, str(len(scr._cara_buf)))
 for i in range(scr._polarity.CARA_PIEZAS + 4):
     e = c.escena("bueno", 0)
-    roi = ci.recorte(e.img, e.caja)
-    roi_buena.append(roi)
-    # el mismo track dos veces no cuenta dos piezas
-    scr._cara_tick(e.img, [Track(i, roi), Track(i, roi)])
+    tr = track(e.caja, veces=2)
+    # quieta: se toma después de unas detecciones, y una sola vez por track
+    for _ in range(scr._polarity.CARA_VECES + 2):
+        scr._cara_tick(e.img, [tr, tr])
+    if i == 0:
+        check("la pieza quieta se junta una vez", len(scr._cara_buf) == 1, str(len(scr._cara_buf)))
 t0 = time.time()
 while scr._cara_listo in (None, "pensando") and time.time() - t0 < 60 and ventana() is None:
     time.sleep(0.1)
@@ -131,11 +143,48 @@ settle()
 check("queda aprobada por quien la aprobó", scr._polarity.cara.listas
       and scr._polarity.cara.listas[0].aprobada_por == "Ana")
 e = c.escena("bueno", 180)
-res = scr._polarity.analyze_roi(ci.recorte(e.img, e.caja))
+res = scr._polarity.analyze_roi(track(e.caja).det_roi(e.img))
 check("una pieza al revés es NO OK", res.is_correct is False, res.verdict_text)
 e = c.escena("bueno", 0)
-res = scr._polarity.analyze_roi(ci.recorte(e.img, e.caja))
+res = scr._polarity.analyze_roi(track(e.caja).det_roi(e.img))
 check("una buena es OK", res.is_correct is True, res.verdict_text)
+
+# una máscara que salió mal: aviso en rojo y Aprobar apagado hasta marcar
+crops = []
+for _ in range(scr._polarity.CARA_PIEZAS):
+    e = c.escena("bueno", 0)
+    crops.append(track(e.caja).det_roi(e.img))
+mala = scr._polarity.aprender_cara(crops)
+mala.informe.alertas.append("prueba: salió mal")
+scr._cara_pend = (mala, crops[0])
+scr._cara_review()
+settle()
+top = ventana()
+hijos = []
+
+
+def todos(w):
+    for c_ in w.winfo_children():
+        hijos.append(c_)
+        todos(c_)
+
+
+todos(top)
+btn = next(b for b in hijos if isinstance(b, ctk.CTkButton) and b.cget("text") in ("Aprobar", "Approve"))
+check("con alertas, Aprobar está apagado", btn.cget("state") == "disabled")
+check("con alertas, el botón principal es aprender de nuevo",
+      any(isinstance(b, ctk.CTkButton) and b.cget("text") in ("Aprender de nuevo", "Learn again") for b in hijos))
+check("el aviso se ve", any(isinstance(l, ctk.CTkLabel) and "prueba: salió mal" in str(l.cget("text")) for l in hijos))
+aprobar_en(top, "Ana")
+settle()
+check("un clic en Aprobar no la aprueba", not mala.lista)
+caja = next(b for b in hijos if isinstance(b, ctk.CTkCheckBox)
+            and ("apruebo" in str(b.cget("text")).lower() or "anyway" in str(b.cget("text"))))
+caja.toggle()          # la marca y corre su comando, como un clic
+check("marcando que sabe que salió mal, Aprobar se enciende", btn.cget("state") == "normal")
+next(b for b in hijos if isinstance(b, ctk.CTkButton) and b.cget("text") in ("Rechazar", "Reject")).invoke()
+settle()
+check("rechazada, se quita", mala not in scr._polarity.cara.versiones)
 
 print("\n[2] Sello de la cinta desde la pantalla")
 scr._last_frame = frame

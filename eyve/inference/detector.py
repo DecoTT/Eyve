@@ -32,6 +32,10 @@ class InferenceResult:
     detections: list[Detection] = field(default_factory=list)
     inference_ms: float = 0.0
     frame_idx: int = 0
+    #: el cuadro en que se detectó: las cajas son de ESTE cuadro, no del que
+    #: la pantalla tiene cuando llega el resultado (con la cinta corriendo hay
+    #: cuadros de diferencia y el recorte salía corrido, 1-dic)
+    frame: Optional[np.ndarray] = None
 
 
 class YOLOWorker:
@@ -99,7 +103,8 @@ class YOLOWorker:
             t0 = time.perf_counter()
             detections = self._infer(frame)
             ms = (time.perf_counter() - t0) * 1000
-            result = InferenceResult(detections=detections, inference_ms=ms, frame_idx=frame_idx)
+            result = InferenceResult(detections=detections, inference_ms=ms,
+                                     frame_idx=frame_idx, frame=frame)
             try:
                 self._out_q.put_nowait(result)
             except queue.Full:

@@ -131,6 +131,64 @@ class PolarityModule(InspectionModule):
             self.cara.quitar(m.nombre)
         return m
 
+    #: quieta: el centro se movió menos que esto (fracción del lado de la caja)
+    #: entre dos detecciones.  Cinta real: corriendo, ~7 % por cuadro.
+    CARA_QUIETA = 0.02
+    #: detecciones quieta antes de tomar la pieza (se queda la más nítida)
+    CARA_VECES = 3
+    #: nitidez mínima, fracción de la pieza quieta más nítida vista
+    CARA_NITIDA = 0.4
+
+    def juntar_cara(self, tracks, frame, buf: list, usados: set, cand: dict) -> None:
+        """
+        Junta piezas para aprender: una por track, y solo QUIETA, con la caja
+        de YOLO de ESTE cuadro, entera dentro de la imagen; de sus detecciones
+        quietas, la más nítida.  Con la cinta corriendo, la caja del tracker va
+        atrasada y el recorte sale movido y descentrado: la cara aprendida
+        salía borrosa y la orilla del pocket terminaba de "logo" (toma del
+        video 26, 1-dic).  `cand` guarda track -> [veces quieta, nitidez, recorte].
+        """
+        import cv2
+        for tr in tracks:
+            if len(buf) >= self.CARA_PIEZAS:
+                break
+            if tr.label != self.target_class or not tr.confirmed or tr.id in usados:
+                continue
+            x1, y1, x2, y2 = tr.det_bbox
+            sh = tr.det_shift
+            if sh is None or sh > self.CARA_QUIETA * max(1, min(x2 - x1, y2 - y1)):
+                continue
+            roi = tr.det_roi(frame)
+            if roi is None or min(roi.shape[:2]) < 24:
+                continue
+            g = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if roi.ndim == 3 else roi
+            nit = float(cv2.Laplacian(g, cv2.CV_64F).var())
+            # La cámara no enfoca igual todo el cuadro: en la cinta real, una
+            # pieza quieta en la mitad izquierda da nitidez ~10 y en la derecha
+            # ~400.  Solo cuenta lo nítido comparado con lo más nítido que se
+            # ha visto quieto.
+            ref = cand["_ref"] = max(cand.get("_ref", 0.0), nit)
+            c = cand.setdefault(tr.id, [0, -1.0, None])
+            if nit < self.CARA_NITIDA * ref:
+                continue
+            c[0] += 1
+            if nit > c[1]:
+                c[1], c[2] = nit, roi
+            if c[0] >= self.CARA_VECES and c[1] >= self.CARA_NITIDA * ref:
+                usados.add(tr.id)
+                buf.append(c[2])
+                cand.setdefault("_nits", []).append(c[1])
+                del cand[tr.id]
+        # Si después apareció algo mucho más nítido, lo juntado con la vara de
+        # antes ya no sirve: al aprender a media cinta, las primeras piezas
+        # quietas que se vieron eran las desenfocadas (app, 1-dic)
+        nits = cand.get("_nits", [])
+        ref = cand.get("_ref", 0.0)
+        if len(nits) == len(buf) and any(n < self.CARA_NITIDA * ref for n in nits):
+            quedan = [(b, n) for b, n in zip(buf, nits) if n >= self.CARA_NITIDA * ref]
+            buf[:] = [b for b, _ in quedan]
+            nits[:] = [n for _, n in quedan]
+
     def reset(self) -> None:
         if self._reference == "auto":
             self._analyzer.reset_reference()
@@ -147,8 +205,17 @@ class PolarityModule(InspectionModule):
     # ── método "mascara" en producción: varios cuadros por pieza ──────────
     #: cuadros claros que tienen que coincidir para decidir una pieza
     VOTOS_ACUERDO = 2
-    #: cuadros juzgados por pieza como máximo
-    VOTOS_MAX = 40
+    #: cuadros CLAROS por pieza como máximo (si no coinciden, decide la mayoría)
+    VOTOS_MAX = 10
+    #: cuadros NO claros por pieza como máximo (~10 s a 30 cuadros/s).  No
+    #: cuentan para VOTOS_MAX: en la cinta real la cámara solo ve claro el
+    #: centro del cuadro, y una pieza que esperaba en la orilla se gastaba los
+    #: 40 cuadros antes de llegar al centro y salía "no calza" (toma del
+    #: video 26, 1-dic).  Si la pieza se va antes, decide cerrar().
+    VOTOS_TURBIOS = 300
+    #: un track que se va con menos cuadros que esto y ninguno claro es un
+    #: pedazo de track, no una pieza: cerrar() no lo juzga
+    VOTOS_PEDAZO = 30
 
     def votar(self, track_id: int, roi) -> Optional[PolarityResult]:
         """
@@ -177,13 +244,20 @@ class PolarityModule(InspectionModule):
             top = Counter(x.veredicto for x in claros).most_common(1)[0]
             if top[1] >= self.VOTOS_ACUERDO:
                 return self._final(track_id)
-        if len(vs) >= self.VOTOS_MAX:
+        if len(claros) >= self.VOTOS_MAX or len(vs) - len(claros) >= self.VOTOS_TURBIOS:
             return self._final(track_id)
         return None
 
     def cerrar(self, track_id: int) -> Optional[PolarityResult]:
         """La pieza se fue sin decidir: se decide con lo que hubo."""
         if track_id not in self._votos:
+            return None
+        vs = self._votos[track_id]
+        if len(vs) < self.VOTOS_PEDAZO and not any(x.veredicto in _CLAROS for x in vs):
+            # un pedazo de track (el detector la perdió un momento en la
+            # orilla y nació otro track): no se juzga; la pieza la decide su
+            # track entero.  En la app, 9 de 15 "no calza" eran esto (1-dic)
+            self._votos.pop(track_id, None)
             return None
         return self._final(track_id)
 

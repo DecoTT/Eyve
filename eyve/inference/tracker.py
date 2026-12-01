@@ -198,6 +198,10 @@ class TrackedInstance:
         self.bbox         = det.bbox
         self.bbox_history: List[Tuple] = [det.bbox]
         self._cfg         = cfg or TrackerConfig()
+        #: la caja del detector en el ÚLTIMO cuadro en que se vio, sin
+        #: suavizar (bbox va atrasada cuando la pieza se mueve), y la anterior
+        self.det_bbox     = det.bbox
+        self.det_prev: Optional[Tuple] = None
 
         self.frames_seen  = 1
         self.frames_lost  = 0
@@ -242,6 +246,31 @@ class TrackedInstance:
         if crop.size > 0:
             self._last_roi = crop.copy()
 
+    def det_roi(self, frame: Optional[np.ndarray]) -> Optional[np.ndarray]:
+        """
+        Recorte con la caja del detector de ESTE cuadro (no la suavizada), con
+        el mismo margen que get_roi.  None si la pieza no se vio en este
+        cuadro o si toca la orilla de la imagen (no está entera).
+        """
+        if self.frames_lost or frame is None:
+            return None
+        x1, y1, x2, y2 = self.det_bbox
+        pad = max(4, min(x2 - x1, y2 - y1) // 10)
+        fh, fw = frame.shape[:2]
+        if x1 - pad < 0 or y1 - pad < 0 or x2 + pad > fw or y2 + pad > fh:
+            return None
+        crop = frame[y1 - pad:y2 + pad, x1 - pad:x2 + pad]
+        return crop.copy() if crop.size else None
+
+    @property
+    def det_shift(self) -> Optional[float]:
+        """Cuánto se movió el centro de la pieza desde la detección anterior (px)."""
+        if self.det_prev is None:
+            return None
+        a, b = self.det_prev, self.det_bbox
+        return float(np.hypot((a[0] + a[2] - b[0] - b[2]) / 2.0,
+                              (a[1] + a[3] - b[1] - b[3]) / 2.0))
+
     def get_roi(self, frame: Optional[np.ndarray] = None) -> Optional[np.ndarray]:
         if frame is not None:
             self.update_roi(frame)
@@ -282,6 +311,7 @@ class TrackedInstance:
     # ── Actualización de posición ─────────────────────────────────────────
 
     def update(self, det: RawDetection):
+        self.det_prev, self.det_bbox = self.det_bbox, det.bbox
         alpha = 0.65
         ox1, oy1, ox2, oy2 = self.bbox
         self.bbox = (

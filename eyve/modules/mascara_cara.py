@@ -87,6 +87,16 @@ _TINTA_MIN = 0.45
 _AREA_MIN = 10
 #: lo que se parece menos que esto a sí mismo de pieza en pieza no es ancla
 _ESTABLE_MIN = 0.80
+#: banda de la orilla del recorte (fracción del lado) donde no puede haber
+#: ancla.  El recorte es la caja de YOLO más 1/10 por lado (~8 % del recorte):
+#: lo que cae ahí está fuera de la caja (patas, pared del pocket).  Tampoco
+#: la impresión, que va dentro de la cara.
+_ORILLA = 0.075
+#: ancho/alto de lo que puede ser logo o punto de pin 1
+_COMPACTO = (0.6, 1.6)
+#: al aprender, las mismas piezas buenas juzgadas con la máscara nueva: menos
+#: de esta fracción bien (OK derechas, al revés giradas 180) es una máscara mala
+_AUTOPRUEBA_MIN = 0.8
 #: parecido mínimo de la peor letra (ventana del alto del ancla)
 _LETRA_MIN = 0.60
 _LETRA_MARGEN = 0.12
@@ -121,6 +131,10 @@ class InformeCara:
     #: parecido típico de las piezas usadas con la cara promedio
     parecido: float = 0.0
     avisos: List[str] = field(default_factory=list)
+    #: lo que hace que esta máscara NO se deba aprobar así (ver _autoprobar)
+    alertas: List[str] = field(default_factory=list)
+    #: las mismas piezas buenas juzgadas con la máscara nueva, derechas y giradas
+    autoprueba: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -172,6 +186,23 @@ def _match(img, tpl):
     r = cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED)
     _, mx, _, loc = cv2.minMaxLoc(r)
     return float(mx), loc
+
+
+def _picos(img, tpl, k: int = 3):
+    """Los `k` mejores lugares (puntaje, (x, y)), separados al menos media plantilla."""
+    th, tw = tpl.shape
+    if img.shape[0] < th or img.shape[1] < tw:
+        return []
+    r = cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED)
+    out = []
+    for _ in range(k):
+        _, mx, _, loc = cv2.minMaxLoc(r)
+        if not np.isfinite(mx) or mx <= -1.0:
+            break
+        out.append((float(mx), loc))
+        x, y = loc
+        r[max(0, y - th // 2):y + th // 2 + 1, max(0, x - tw // 2):x + tw // 2 + 1] = -2.0
+    return out
 
 
 def _sin(img, quita):
@@ -277,7 +308,8 @@ class MascaraCara:
         nombre, holgura = self.nombre, self.holgura
         self.__init__(holgura, nombre)
         inf = self.informe
-        gs = [_gris(r) for r in recortes if r is not None and r.size > 0]
+        orig = [r for r in recortes if r is not None and r.size > 0]
+        gs = [_gris(r) for r in orig]
         if len(gs) < 4:
             inf.avisos.append("hacen falta al menos 4 piezas buenas")
             return inf
@@ -302,6 +334,7 @@ class MascaraCara:
         if inf.descartadas:
             inf.avisos.append(f"{inf.descartadas} pieza(s) no se parecen al resto y no se usaron (¿una al revés u otra pieza?)")
         al = [a for a, b in zip(al, buenas) if b]
+        orig = [o for o, b in zip(orig, buenas) if b]
         if len(al) < 4:
             inf.avisos.append("las piezas no se parecen entre sí")
             return inf
@@ -338,6 +371,7 @@ class MascaraCara:
         if fuera.any() and (~fuera).sum() >= 4:
             n = int(fuera.sum())
             al = [g for g, f in zip(al, fuera) if not f]
+            orig = [o for o, f in zip(orig, fuera) if not f]
             inf.descartadas += n
             inf.piezas = len(al)
             inf.avisos.append(f"{n} pieza(s) no calzan en sus anclas y no se usaron (¿una al revés u otra pieza?)")
@@ -347,9 +381,42 @@ class MascaraCara:
             if a.tipo == IMPRESION:
                 self._afinar(a, al)
         self._calibrar(al)
+        self._autoprobar(orig)
         self.creada_en = time.strftime("%Y-%m-%d %H:%M:%S")
         self.estado = POR_APROBAR
         return inf
+
+    def _autoprobar(self, recortes) -> None:
+        """
+        Las mismas piezas buenas con las que aprendió, juzgadas con la máscara
+        nueva: derechas tienen que salir OK, giradas 180 "al revés" y giradas
+        90 "girada".  Si no, la máscara no sirve así, y la ventana de revisar
+        lo dice antes de que alguien la apruebe (toma del video 26: con
+        recortes movidos salió una máscara cuya propia muestra decía
+        "revisar", y se aprobó sin un aviso claro).
+        """
+        inf = self.informe
+        n = len(recortes)
+        if not n:
+            return
+        rot = lambda r, k: np.ascontiguousarray(np.rot90(r, k))
+        ok = sum(self.juzgar(r).veredicto == OK for r in recortes)
+        rev = sum(self.juzgar(rot(r, 2)).veredicto == AL_REVES for r in recortes)
+        gir = sum(self.juzgar(rot(r, -1)).veredicto == GIRADA_90 for r in recortes)
+        inf.autoprueba = dict(piezas=n, ok=ok, al_reves=rev, girada=gir)
+        minimo = _AUTOPRUEBA_MIN * n
+        if ok < minimo:
+            inf.alertas.append(f"De las mismas {n} piezas buenas, solo {ok} salen OK.")
+        if rev < minimo or gir < minimo:
+            inf.alertas.append(f"Las mismas piezas giradas: solo {rev} de {n} salen al revés "
+                               f"y {gir} de {n} giradas. Esta máscara no distingue la orientación.")
+        if len(self._activas()) < 2:
+            inf.alertas.append("Una sola ancla de impresión: con una no se sabe bien hacia dónde "
+                               "está la pieza.")
+        total = inf.piezas + inf.descartadas
+        if inf.descartadas > 0.25 * total:
+            inf.alertas.append(f"Se descartaron {inf.descartadas} de {total} piezas: "
+                               "¿piezas movidas, mal recortadas o de otro número?")
 
     def _variable(self, al, media) -> np.ndarray:
         """Lo que cambia de pieza en pieza ya alineadas: no cuenta para nada."""
@@ -361,10 +428,32 @@ class MascaraCara:
         # volvía "variable" y se perdía lo que lo distingue de otro (30-nov).
         k = np.ones((5, 5), np.uint8)
         alto, bajo = cv2.dilate(media.astype(np.float32), k), cv2.erode(media.astype(np.float32), k)
-        sale = np.mean([np.maximum(np.maximum(a - alto, bajo - a), 0) for a in al], axis=0)
+        # Cada pieza con el brillo y el contraste de la cara promedio: con la
+        # lámpara, una pieza sale más clara que otra, toda la cara "variaba"
+        # y la mancha ya no destacaba (cinta real, 1-dic)
+        mv = media[dentro].astype(np.float64)
+
+        def igual_luz(a):
+            av = a[dentro].astype(np.float64)
+            A = np.vstack([av, np.ones_like(av)]).T
+            (g, b), *_ = np.linalg.lstsq(A, mv, rcond=None)
+            return (a * g + b).astype(np.float32) if g > 0.2 else a
+        # La mancha de CADA pieza no cuenta en esa pieza: tapa el número de
+        # parte en unas sí y en otras no, y así toda la línea salía "variable"
+        # (cinta real, 1-dic).  Cada píxel se mide en las piezas donde no hay
+        # mancha; donde casi siempre hay, es zona variable.
+        suma = np.zeros(media.shape, np.float32)
+        cuenta = np.zeros(media.shape, np.float32)
+        for a in al:
+            b = igual_luz(a)
+            libre = (cv2.dilate(self._lleno(b), np.ones((5, 5), np.uint8)) == 0).astype(np.float32)
+            suma += np.maximum(np.maximum(b - alto, bajo - b), 0) * libre
+            cuenta += libre
+        sale = suma / np.maximum(cuenta, 1)
+        tapado = cuenta < 0.5 * len(al)
         sd = cv2.GaussianBlur(sale.astype(np.float32), (0, 0), 1.5)
         umb = max(0.012, 4.0 * float(np.median(sd[dentro])))
-        q = ((sd > umb) & dentro).astype(np.uint8)
+        q = (((sd > umb) | tapado) & dentro).astype(np.uint8)
         # lo chico (una orilla de letra que tiembla) no es una zona que cambie
         n, et, st, _ = cv2.connectedComponentsWithStats(q, 8)
         for i in range(1, n):
@@ -399,7 +488,15 @@ class MascaraCara:
         """Tinta 0..1 del recorte enderezado: relativa a SU propio contraste."""
         dentro = self._interior(g)
         dev = self._signo * (g - float(np.median(g[dentro])))
-        c = max(float(np.percentile(dev[dentro], 98)), 0.03)
+        # La escala sale de la impresión, no de la mancha de marcado: es lo más
+        # brillante de la cara y, con ella, el texto y el punto de pin 1 no
+        # llegaban a "tinta" (cinta real, 1-dic)
+        ref = dentro
+        if self._quita is not None and self._quita.shape == g.shape:
+            sin = dentro & (self._quita == 0)
+            if sin.sum() > 0.3 * dentro.sum():
+                ref = sin
+        c = max(float(np.percentile(dev[ref], 98)), 0.03)
         return np.clip(dev / c, 0, 1.5).astype(np.float32)
 
     def _proponer(self, al, tintas) -> List[Ancla]:
@@ -418,6 +515,7 @@ class MascaraCara:
         n, et, st, _ = cv2.connectedComponentsWithStats(unida, 8)
         dentro = self._interior(self._media)
         cajas = []
+        bx, by = _ORILLA * w, _ORILLA * h
         for i in range(1, n):
             x, y, ww, hh, area = st[i]
             cx, cy = x + ww // 2, y + hh // 2
@@ -425,7 +523,38 @@ class MascaraCara:
                 continue        # las patas quedan fuera de la cara
             if ww < 0.03 * w and hh < 0.03 * h:
                 continue        # el hoyito de pin 1 mide ~7 % del lado
+            if x < bx or y < by or x + ww > w - bx or y + hh > h - by:
+                # llega a la orilla del recorte: es el pocket (su pared
+                # brillante), no la impresión, que va dentro de la cara
+                # (toma del video 26: la pared del pocket salió de "logo")
+                continue
             cajas.append([x, y, x + ww, y + hh])
+        def misma_linea(a, b):
+            # Dos pedazos de la MISMA línea de texto que la mancha partió: a la
+            # misma altura, del mismo alto, y entre ellos lo que varía.  Sin
+            # esto, el número de parte se perdía y un pedazo del date code
+            # (los dígitos que no cambiaban) quedaba de "logo" (cinta real, 1-dic)
+            if self._quita is None:
+                return False
+            ha, hb = a[3] - a[1], b[3] - b[1]
+            enc = min(a[3], b[3]) - max(a[1], b[1])
+            if enc < 0.6 * min(ha, hb) or max(ha, hb) > 1.6 * min(ha, hb):
+                return False
+            x0, x1 = (a[2], b[0]) if a[2] <= b[0] else (b[2], a[0])
+            if x1 <= x0:
+                return True
+            hueco = self._quita[max(a[1], b[1]):min(a[3], b[3]), x0:x1]
+            return hueco.size > 0 and float(hueco.mean()) >= 0.5
+
+        def es_linea(c):
+            return (c[2] - c[0]) >= 1.6 * max(1, c[3] - c[1])
+
+        def encimado(a, b):
+            ix = min(a[2], b[2]) - max(a[0], b[0])
+            iy = min(a[3], b[3]) - max(a[1], b[1])
+            menor = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+            return max(0, ix) * max(0, iy) / max(1, menor)
+
         # lo que se encima o casi es una sola cosa (el anillo y el triángulo del logo)
         juntas = True
         while juntas:
@@ -433,7 +562,13 @@ class MascaraCara:
             for i in range(len(cajas)):
                 for j in range(i + 1, len(cajas)):
                     a, b = cajas[i], cajas[j]
-                    if a[0] <= b[2] + 3 and b[0] <= a[2] + 3 and a[1] <= b[3] + 3 and b[1] <= a[3] + 3:
+                    cerca = a[0] <= b[2] + 3 and b[0] <= a[2] + 3 and a[1] <= b[3] + 3 and b[1] <= a[3] + 3
+                    if cerca and es_linea(a) != es_linea(b):
+                        # una línea de texto y algo compacto (el logo) que
+                        # apenas se rozan son dos cosas: juntos, el logo se
+                        # tragaba el número de parte (cinta real, 1-dic)
+                        cerca = encimado(a, b) >= 0.3
+                    if cerca or misma_linea(a, b):
                         cajas[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
                         del cajas[j]
                         juntas = True
@@ -445,7 +580,8 @@ class MascaraCara:
             cand.append((int(fija[y0:y1, x0:x1].sum()), (x0, y0, x1, y1), (x1 - x0) / max(y1 - y0, 1)))
         cand.sort(key=lambda c: -c[0])
         anclas, n_txt = [], 0
-        logo = next((c for c in cand if c[2] < 1.6), None)
+        # el logo es compacto: una franja alta y angosta no es logo
+        logo = next((c for c in cand if _COMPACTO[0] <= c[2] < _COMPACTO[1]), None)
         for c in cand:
             _, caja, asp = c
             p = 4
@@ -462,7 +598,7 @@ class MascaraCara:
                 anclas.append(Ancla(f"marca {len(anclas) + 1}", IMPRESION, caja, activa=False))
         p = self._zona_punto(al, fija, [a.caja for a in anclas])
         if p is not None:
-            anclas.append(Ancla("punto", PUNTO, p))
+            anclas.append(Ancla("punto", PUNTO, p, activa=False))   # apagado: deciden logo y texto
         return anclas
 
     def _zona_punto(self, al, fija, cajas=()):
@@ -543,10 +679,25 @@ class MascaraCara:
         def esquina(a):
             cx, cy = (a.caja[0] + a.caja[2]) / 2.0, (a.caja[1] + a.caja[3]) / 2.0
             return min(np.hypot(cx - x, cy - y) for x in (0, w) for y in (0, h))
-        chicos = [a for a in estables if asp(a) < 1.6 and area(a) < 0.02 * w * h
-                  and esquina(a) < 0.4 * max(w, h)]
+        compacto = lambda a: _COMPACTO[0] <= asp(a) < _COMPACTO[1]
+
+        def en_fila(a):
+            # una pata (o una letra) tiene vecinas iguales en la misma fila o
+            # columna; el punto de pin 1 es una marca sola
+            x0, y0, x1, y1 = a.caja
+            n = 0
+            for b in self.anclas:
+                if b is a or b.tipo != IMPRESION or not 0.5 <= area(b) / max(1, area(a)) <= 2.0:
+                    continue
+                bx0, by0, bx1, by1 = b.caja
+                if (abs((by0 + by1) - (y0 + y1)) < (y1 - y0)
+                        or abs((bx0 + bx1) - (x0 + x1)) < (x1 - x0)):
+                    n += 1
+            return n >= 2
+        chicos = [a for a in estables if compacto(a) and area(a) < 0.02 * w * h
+                  and esquina(a) < 0.4 * max(w, h) and not en_fila(a)]
         hoyo = min(chicos, key=esquina, default=None)
-        logo = max((a for a in estables if asp(a) < 1.6 and a is not hoyo), key=area, default=None)
+        logo = max((a for a in estables if compacto(a) and a is not hoyo), key=area, default=None)
         # el número de parte es la PRIMERA línea de texto: abajo van el lote y
         # el date code, que cambian de lote en lote aunque al aprender no
         # hayan cambiado (y a veces son la línea más ancha)
@@ -561,7 +712,7 @@ class MascaraCara:
                 continue
             n += 1
             if a is hoyo:
-                nombre, activa = "punto de pin 1", True
+                nombre, activa = "punto de pin 1", False   # se propone, apagado: deciden logo y texto
             elif a is logo:
                 nombre, activa = "logo", True
             elif a is pn:
@@ -649,7 +800,7 @@ class MascaraCara:
             t = T[:, x:x + wv]
             if t.std() < 0.5 * ref:
                 continue        # una ventana sin impresión no dice nada
-            if q is not None and q[:, x:x + wv].mean() > 0.3:
+            if q is not None and q[:, x:x + wv].mean() > 0.15:
                 continue        # lo que la mancha tapa no se juzga
             peor = min(peor, _ncc(parche[:, x:x + wv], t))
         return peor
@@ -674,7 +825,9 @@ class MascaraCara:
             # giro que trae la pieza; lo fino lo deciden la letra y la tinta
             self._umbral[a.nombre] = float(np.clip(np.percentile(ps, 10) - _PARECIDO_MARGEN, _PARECIDO_MIN, 0.65))
             self._area[a.nombre] = int(max(_AREA_MIN, 1.5 * np.percentile(ar, 90) + 2))
-            self._letra[a.nombre] = float(np.clip(np.median(le) - _LETRA_MARGEN, _LETRA_MIN, 0.85))
+            # percentil 25: con la mancha encima, la peor letra de una pieza
+            # buena varía más que en una impresión limpia (cinta real, 1-dic)
+            self._letra[a.nombre] = float(np.clip(np.percentile(le, 25) - _LETRA_MARGEN, _LETRA_MIN, 0.85))
 
     # ── anclas: plantilla y máscara ───────────────────────────────────────
     def _quita_en(self, a: Ancla):
@@ -705,7 +858,9 @@ class MascaraCara:
         if self._lleno_ref is None:
             return None
         z = self._lleno(e) & (self._lleno_ref == 0)
-        return cv2.dilate(z, np.ones((5, 5), np.uint8)) if z.any() else None
+        # ancha: alrededor de la mancha hay brillo suelto que pisa las letras
+        # (cinta real, 1-dic: la peor letra daba 0.47 junto a la mancha)
+        return cv2.dilate(z, np.ones((9, 9), np.uint8)) if z.any() else None
 
     def _plantilla(self, a: Ancla):
         if a.nombre in self._anc:
@@ -817,25 +972,49 @@ class MascaraCara:
         h, w = g.shape
         s = math.sqrt((w0 * h0) / float(w * h))
         e = cv2.resize(g, (max(8, int(w * s)), max(8, int(h * s))), interpolation=cv2.INTER_AREA)
-        pts, giros = [], []
+        # Cada ancla, sus mejores lugares (no solo el mejor): en cinta real el
+        # número de parte a veces calzaba mejor en la línea del date code, que
+        # se le parece, y el ángulo salía de 231° en una pieza buena (1-dic).
+        # Se elige la combinación cuyas distancias entre anclas son las
+        # aprendidas; la distancia no depende del giro.
+        cands = []
         for a in self._activas():
-            simetrica = a.nombre in self._simetrica
             t = self._plantilla(a)
-            mejor = (-2.0, None, 0)
+            umbral = self._umbral.get(a.nombre, _PARECIDO_MIN)
+            cs = []
             for giro in (0, 90, 180, 270):
                 tr = np.ascontiguousarray(np.rot90(t, -(giro // 90)))
-                sc, loc = _match(e, tr)
-                if sc > mejor[0]:
-                    th, tw = tr.shape
-                    mejor = (sc, (loc[0] + tw / 2.0, loc[1] + th / 2.0), giro)
-            # solo vota lo que de veras se encontró: en cinta real, con la mancha
-            # encima, un número de parte borroso caía en cualquier lado
-            if mejor[1] is None or mejor[0] < self._umbral.get(a.nombre, _PARECIDO_MIN):
-                continue
-            x0, y0, x1, y1 = a.caja
-            pts.append((np.array(mejor[1]), np.array(((x0 + x1) / 2.0, (y0 + y1) / 2.0))))
-            if not simetrica:       # un punto redondo da posición, no giro
-                giros.append(mejor[2])
+                th, tw = tr.shape
+                for sc, loc in _picos(e, tr, 3):
+                    # solo vota lo que de veras se encontró: en cinta real, con
+                    # la mancha encima, un número de parte borroso caía en
+                    # cualquier lado
+                    if sc >= umbral:
+                        cs.append((sc, (loc[0] + tw / 2.0, loc[1] + th / 2.0), giro))
+            cs.sort(key=lambda c: -c[0])
+            if cs:
+                x0, y0, x1, y1 = a.caja
+                cands.append((a, cs[:4], np.array(((x0 + x1) / 2.0, (y0 + y1) / 2.0))))
+        elegidos = [c[1][0] for c in cands]
+        if len(cands) >= 2:
+            import itertools
+            mejor = None
+            for combo in itertools.product(*[c[1] for c in cands]):
+                err = 0.0
+                for i in range(len(cands)):
+                    for j in range(i + 1, len(cands)):
+                        d = math.dist(combo[i][1], combo[j][1])
+                        d0 = float(np.linalg.norm(cands[j][2] - cands[i][2]))
+                        err += abs(d - d0) / max(d0, 1.0)
+                clave = (round(err, 2) > 0.15, err - 0.01 * sum(c[0] for c in combo))
+                if mejor is None or clave < mejor[0]:
+                    mejor = (clave, combo)
+            elegidos = list(mejor[1])
+        pts, giros = [], []
+        for (a, _, centro), m in zip(cands, elegidos):
+            pts.append((np.array(m[1]), centro))
+            if a.nombre not in self._simetrica:   # un punto redondo da posición, no giro
+                giros.append(m[2])
         if not pts:
             return None, None, []
         eh, ew = e.shape

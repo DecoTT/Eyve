@@ -53,7 +53,62 @@ número de parte.
   coincidan (OK, al revés, girada). Si la pieza sale de cuadro sin un solo cuadro claro, el
   resultado es "no calza", no OK.
 
+## Producción de punta a punta (1-dic)
+
+En la app 2.1.8 falló con el mismo video: piezas buenas salían "al revés" y "no calza (40
+cuadros, ninguno claro)". La medición del 30-nov recortaba directo de YOLO; la app no.
+
+Lo que estaba mal y cómo quedó:
+
+| En la app 2.1.8 | Ahora |
+|---|---|
+| YOLO corre aparte; la app recortaba el cuadro ACTUAL con cajas de un cuadro anterior, y además con la caja suavizada del tracker (va atrasada) | El resultado de YOLO trae su cuadro (`InferenceResult.frame`); Producción dibuja y recorta sobre ese cuadro, con la caja de YOLO de ese cuadro (`TrackedInstance.det_roi`), entera dentro de la imagen |
+| Aprendía con el primer recorte de cada pieza, moviéndose | Aprende solo con piezas quietas (el centro se movió < 2 % del lado entre dos detecciones, 3 veces) y nítidas (≥ 40 % de la pieza quieta más nítida vista: la cámara no enfoca igual todo el cuadro). De cada una, el recorte más nítido (`PolarityModule.juntar_cara`) |
+| La pared brillante del pocket salió de "logo" | Ninguna ancla en la orilla del recorte (fuera de la caja de YOLO); logo y punto de pin 1 tienen que ser compactos; el punto de pin 1 es una marca sola, no una de una fila (patas) |
+| La mancha (lo más brillante) fijaba la escala de "tinta": el texto y el punto de pin 1 no llegaban | La escala sale de lo que no varía |
+| La mancha partía el número de parte y un pedazo del date code quedaba de "logo" | Los pedazos de una misma línea que la mancha separa se juntan; una línea y algo compacto que apenas se rozan no se juntan (el logo se tragaba el número de parte) |
+| Con la luz de la lámpara toda la cara "variaba" y la mancha no destacaba; o la mancha tapaba el número de parte en unas piezas y toda la línea salía "variable" | Lo que varía se mide con cada pieza llevada al brillo y contraste de la cara promedio, y sin la mancha de esa pieza |
+| Anclas automáticas: punto de pin 1, logo, número de parte | Por decisión del usuario, deciden el **logo** y el **texto impreso** (número de parte). El punto de pin 1 y la zona del punto se proponen apagados (se pueden prender a mano) |
+| El vector buscaba cada ancla en su mejor lugar: el número de parte calzaba a veces en el date code, que se le parece, y la pieza buena salía "revisar" | Cada ancla da sus 3 mejores lugares y se elige la combinación con las distancias entre anclas aprendidas |
+| Letra por letra con la mediana: con la mancha encima, piezas buenas quedaban abajo | Umbral con el percentil 25; la mancha de la pieza se toma más ancha (su brillo suelto pisa letras) y la ventana de letra se salta si la mancha tapa 15 % |
+| Se podía aprobar una máscara cuya propia muestra decía "revisar" | Al aprender se juzgan las mismas piezas derechas, giradas 180 y 90 (autoprueba). Si salen mal, o hay una sola ancla, o se descartó más de la cuarta parte: aviso en rojo, el botón principal es "Aprender de nuevo" y "Aprobar" queda apagado hasta marcar "Sé que salió mal y la apruebo de todos modos" |
+| 40 cuadros por pieza, contando los turbios: una pieza que esperaba en la orilla (desenfocada) los gastaba antes de llegar al centro | Los turbios no gastan el tope: deciden 2 claros que coincidan; si la pieza se va sin uno claro, "no calza" (NO OK). Un pedazo de track (menos de 30 cuadros, ninguno claro) no se juzga: la pieza la decide su track entero |
+
+`python mascaras/simular_produccion.py <video> <yolo> [cada] [desde_s]` corre la pieza por lo mismo
+que la app (tracker, `det_roi`, `juntar_cara`, `votar`/`cerrar`), con YOLO en todos los cuadros.
+Con `cinta_smt_llena.mp4`, aprendiendo desde el segundo 3 (como en la app): aprende en el 65 con
+12 piezas quietas (2 descartadas), anclas **número de parte y logo**, autoprueba 12/12 derechas,
+12/12 al revés y 12/12 giradas, sin alertas. Empezando a aprender en 0, 20, 35 o 50 s sale igual.
+
+| Tracks juzgados después de aprobar (262 s) | OK | al revés / girada | no calza |
+|---|---:|---:|---:|
+| Buenas como vienen (167) | 135 | 0 | 32 |
+| Las mismas giradas 180 | 0 | 135 al revés | 32 |
+| Las mismas giradas 90 | 0 | 135 girada | 32 |
+
+- Ninguna girada salió OK y ninguna buena salió "al revés".
+- Los 32 "no calza" son 4 por vuelta del video, siempre las mismas: piezas que cruzan el centro
+  sin detenerse (paran solo en las orillas, desenfocadas) o tracks que solo vivieron en la orilla.
+  Una pieza que nunca se ve clara sale NO OK a propósito: si fuera una al revés, dejarla pasar
+  sería un escape.
+- Piezas buenas con barrido (3, 5, 7 px) o sombra (al 70 % y 50 % en una esquina): 14/14 OK en
+  todo, salvo barrido de 3 px (12 OK, 2 no calza); giradas 180, al revés igual.
+
+En la app (escenario prod_26 de `grabar_eyve.py`, toma `26/_prueba_polaridad_fix.mp4`): las dos
+versiones salieron con número de parte y logo, autoprueba 12/12, sin alertas, y se aprobaron.
+Con la v1 aprobada: 50 piezas OK, 0 "al revés", 15 "no calza", de las cuales 9 eran pedazos
+de track de 2 a 31 cuadros (esos ya no se juzgan; el cambio es posterior a esa toma).
+
+**Ojo con este video:** son los primeros ~82 s repetidos ~4 veces (55 % de los cuadros tiene un
+gemelo exacto en otra parte del video), y en esos 82 s pasan unas pocas piezas físicas que se ven
+en varias paradas. Las "piezas" de arriba y las del 30-nov son tracks, no piezas distintas, y
+las de prueba incluyen las mismas con que aprendió. Además, la cámara solo enfoca bien el centro
+(x 640–1600 de 1920): en la orilla izquierda una pieza quieta da nitidez ~10, en el centro ~400.
+Para medir de verdad hace falta el carrete digitalizado (piezas distintas, buenas y malas).
+
 ## Cinta real (video de SBC, 30-nov)
+
+**Ver arriba: el video se repite; las cifras de esta sección están infladas.**
 
 `python mascaras/medir_polaridad_real.py <video> <yolo_de_la_cinta> [video_pockets_vacios]`
 
@@ -118,4 +173,4 @@ probó en real**. El usuario dice que casi no se usará: el problema es la polar
 - Pocket vacío: aquí se juzgó el recorte del pocket. En producción, si YOLO no ve pieza, Polaridad
   no corre: el pocket vacío lo tiene que ver el detector (el YOLO de la cinta tiene la clase
   "Pocket").
-- La app con cámara no se probó: las pruebas de pantalla manejan los controles con cuadros.
+- La app se probó con el video (escenario prod_26), no con cámara.

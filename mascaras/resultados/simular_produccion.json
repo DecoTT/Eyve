@@ -1,0 +1,307 @@
+{
+ "video": "cinta_smt_llena.mp4",
+ "cada": 1,
+ "desde_s": 3.0,
+ "aprender": {
+  "segundo": 64.7,
+  "piezas": 12,
+  "descartadas": 2,
+  "parecido": 0.932,
+  "avisos": [
+   "2 pieza(s) no se parecen al resto y no se usaron (¿una al revés u otra pieza?)"
+  ],
+  "alertas": [],
+  "anclas": [
+   [
+    "variable 1",
+    [
+     42,
+     77,
+     116,
+     111
+    ],
+    false
+   ],
+   [
+    "número de parte",
+    [
+     44,
+     41,
+     114,
+     68
+    ],
+    true
+   ],
+   [
+    "logo",
+    [
+     98,
+     17,
+     126,
+     46
+    ],
+    true
+   ],
+   [
+    "punto de pin 1",
+    [
+     26,
+     18,
+     39,
+     30
+    ],
+    false
+   ],
+   [
+    "variable 5",
+    [
+     42,
+     58,
+     55,
+     77
+    ],
+    false
+   ]
+  ]
+ },
+ "giro_0": {
+  "OK": 135,
+  "no calza con esta pieza": 32
+ },
+ "giro_180": {
+  "al revés": 135,
+  "no calza con esta pieza": 32
+ },
+ "giro_90": {
+  "girada 90 grados a la derecha": 135,
+  "no calza con esta pieza": 32
+ },
+ "piezas_juzgadas": 167,
+ "buenas_no_ok": [
+  {
+   "track": 44,
+   "cuadros": 180,
+   "x_desde": 16,
+   "x_hasta": 11,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 45,
+   "cuadros": 219,
+   "x_desde": 347,
+   "x_hasta": 17,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 52,
+   "cuadros": 67,
+   "x_desde": 1796,
+   "x_hasta": 1425,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 55,
+   "cuadros": 116,
+   "x_desde": 1019,
+   "x_hasta": 17,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 63,
+   "cuadros": 392,
+   "x_desde": 1784,
+   "x_hasta": 11,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 71,
+   "cuadros": 67,
+   "x_desde": 1796,
+   "x_hasta": 1425,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 74,
+   "cuadros": 116,
+   "x_desde": 1019,
+   "x_hasta": 17,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 82,
+   "cuadros": 392,
+   "x_desde": 1784,
+   "x_hasta": 11,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 90,
+   "cuadros": 67,
+   "x_desde": 1796,
+   "x_hasta": 1425,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 93,
+   "cuadros": 116,
+   "x_desde": 1019,
+   "x_hasta": 17,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 101,
+   "cuadros": 392,
+   "x_desde": 1784,
+   "x_hasta": 11,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 109,
+   "cuadros": 67,
+   "x_desde": 1796,
+   "x_hasta": 1425,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 112,
+   "cuadros": 116,
+   "x_desde": 1019,
+   "x_hasta": 17,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 120,
+   "cuadros": 392,
+   "x_desde": 1784,
+   "x_hasta": 11,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 128,
+   "cuadros": 67,
+   "x_desde": 1796,
+   "x_hasta": 1425,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 131,
+   "cuadros": 116,
+   "x_desde": 1019,
+   "x_hasta": 17,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 139,
+   "cuadros": 392,
+   "x_desde": 1784,
+   "x_hasta": 11,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 147,
+   "cuadros": 67,
+   "x_desde": 1796,
+   "x_hasta": 1425,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 150,
+   "cuadros": 116,
+   "x_desde": 1019,
+   "x_hasta": 17,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 158,
+   "cuadros": 392,
+   "x_desde": 1784,
+   "x_hasta": 11,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 166,
+   "cuadros": 67,
+   "x_desde": 1796,
+   "x_hasta": 1425,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 169,
+   "cuadros": 116,
+   "x_desde": 1019,
+   "x_hasta": 17,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 177,
+   "cuadros": 392,
+   "x_desde": 1784,
+   "x_hasta": 11,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 185,
+   "cuadros": 67,
+   "x_desde": 1796,
+   "x_hasta": 1425,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 188,
+   "cuadros": 116,
+   "x_desde": 1019,
+   "x_hasta": 17,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 196,
+   "cuadros": 392,
+   "x_desde": 1784,
+   "x_hasta": 11,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 204,
+   "cuadros": 67,
+   "x_desde": 1796,
+   "x_hasta": 1425,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 207,
+   "cuadros": 116,
+   "x_desde": 1019,
+   "x_hasta": 17,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 215,
+   "cuadros": 392,
+   "x_desde": 1784,
+   "x_hasta": 11,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 223,
+   "cuadros": 67,
+   "x_desde": 1796,
+   "x_hasta": 1425,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 226,
+   "cuadros": 116,
+   "x_desde": 1019,
+   "x_hasta": 17,
+   "dijo": "no calza con esta pieza"
+  },
+  {
+   "track": 232,
+   "cuadros": 53,
+   "x_desde": 1797,
+   "x_hasta": 1366,
+   "dijo": "no calza con esta pieza"
+  }
+ ],
+ "segundos_juzgados": 262.1
+}

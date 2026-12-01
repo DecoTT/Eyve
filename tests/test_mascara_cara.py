@@ -137,12 +137,15 @@ mod.votar(2, v[0])
 r = mod.votar(2, v[1])
 check("al revés decide al revés", r is not None and r.is_correct is False and "al revés" in r.verdict_text,
       r.verdict_text if r else "None")
-mod.votar(3, borroso(b0[0]))
+mod.votar(5, borroso(b0[0]))
+check("un pedazo de track sin un cuadro claro no se juzga", mod.cerrar(5) is None)
+for _ in range(PolarityModule.VOTOS_PEDAZO):
+    mod.votar(3, borroso(b0[0]))
 r = mod.cerrar(3)
 check("se fue sin un cuadro claro: no es OK", r is not None and r.is_correct is False,
       r.verdict_text if r else "None")
 check("cerrar una pieza ya decidida no hace nada", mod.cerrar(1) is None)
-for _ in range(PolarityModule.VOTOS_MAX):
+for _ in range(PolarityModule.VOTOS_TURBIOS):
     r = mod.votar(4, borroso(b0[0]))
 check("al tope de cuadros decide solo", r is not None and r.is_correct is False)
 
