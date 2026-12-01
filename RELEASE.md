@@ -496,6 +496,36 @@ Checklist de esta versión:
       una 2.1.6 y a una 2.1.7, no a una 2.1.8.
 - [ ] Prueba fría desde el ZIP y prueba con cámara: las hace GDL.
 
+## 14. Versión 2.1.9 (1-dic-2026)
+
+Arreglo de Polaridad con máscara en Producción (commits `cf09021` y `dcfb73a`
+de `claude/polaridad-mascara-a2a01c`). En la 2.1.8 la app aprendía la cara con
+recortes movidos y descentrados (cajas del tracker de un cuadro anterior), la
+pared del pocket salía de "logo" y piezas buenas salían "al revés". Ahora
+aprende solo con piezas quietas y nítidas, recorta con la caja del detector del
+mismo cuadro, las anclas son logo y texto impreso (el punto de pin 1 propuesto
+apagado), hay autoprueba al aprender y la vista no encima las cajas. Notas:
+`Release/notas_2.1.9.md`.
+
+Motivo: el video 26 de SBC (https://youtu.be/lUaHkgqjC1Q) se grabó con este
+arreglo y GDL hace la prueba con cámara; con la 2.1.8 no verían lo mismo.
+
+Checklist de esta versión:
+
+- [x] `eyve/__init__.py` → `__version__ = "2.1.9"`; `$Version = "2.1.9"`.
+- [x] Suite rápida en verde (1-dic, con `PYTHONIOENCODING=utf-8`; la de YOLO
+      se salta en el modo rápido). La sesión de polaridad corrió la completa
+      sobre `dcfb73a`.
+- [x] Probado en la app, no solo en pruebas: `grabar_eyve.py prod_26` con la
+      cinta real (Videos SBC/grabaciones_locales/26): aprende 12 de 14 piezas
+      con 2 descartadas, anclas en el logo y el número de parte, todas las
+      piezas juzgadas "OK v1".
+- [x] ZIP: 11.15 MB, 84 archivos, con `best.pt` y `best_real.pt`, SHA-256
+      `6e7f7448e960264cc58aa2c3c89aa391c5675f2d4415d100a51ceb111e30cc55`.
+- [ ] Push de `main`, tag `v2.1.9` y `gh release create v2.1.9 --latest`.
+- [ ] Verificado contra lo publicado (API, SHA del ZIP bajado, `is_newer`).
+- [ ] Prueba con cámara: GDL.
+
 ## Lo que NO hay que hacer
 
 - No poner el ZIP en Mega ni en el bucket público: un enlace suelto no tiene versión ni checksum y hay que reemplazarlo a mano cada vez.
