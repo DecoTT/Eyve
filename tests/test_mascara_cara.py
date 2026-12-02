@@ -160,6 +160,21 @@ check("el lote de antes sigue pasando", c[mc.OK] >= 9, str(dict(c)))
 c = Counter(sku.analizar(p).veredicto for p in piezas(prueba, "bueno", 180, 6))
 check("al revés sigue al revés con dos versiones", c[mc.AL_REVES] >= 5 and c[mc.OK] == 0, str(dict(c)))
 
+# impresión OSCURA sobre cuerpo claro (capacitor electrolítico: letras negras
+# sobre el bote plateado, con reflejos): las anclas son la impresión, no lo
+# más brillante
+inv = lambda ps: [255 - p for p in ps]
+m5 = mc.MascaraCara()
+m5.aprender(inv(piezas(linea, "bueno", 0, 14)))
+check("impresión oscura: se elige el lado oscuro", m5._signo < 0, f"signo={m5._signo}")
+act5 = {a.nombre for a in m5.anclas if a.activa}
+check("impresión oscura: logo y número de parte activas", {"logo", "número de parte"} <= act5, str(act5))
+m5.aprobar("prueba")
+c = Counter(m5.analizar(p).veredicto for p in inv(piezas(prueba, "bueno", 0, 10)))
+check("impresión oscura: buenas OK", c[mc.OK] >= 9, str(dict(c)))
+c = Counter(m5.analizar(p).veredicto for p in inv(piezas(prueba, "bueno", 180, 10)))
+check("impresión oscura: al revés, ninguna OK", c[mc.OK] == 0 and c[mc.AL_REVES] >= 9, str(dict(c)))
+
 # una al revés colada entre las buenas no se aprende
 mez = piezas(linea, "bueno", 0, 13) + piezas(linea, "bueno", 180, 1)
 m4 = mc.MascaraCara()

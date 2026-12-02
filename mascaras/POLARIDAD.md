@@ -106,6 +106,32 @@ las de prueba incluyen las mismas con que aprendió. Además, la cámara solo en
 (x 640–1600 de 1920): en la orilla izquierda una pieza quieta da nitidez ~10, en el centro ~400.
 Para medir de verdad hace falta el carrete digitalizado (piezas distintas, buenas y malas).
 
+## Capacitores electrolíticos en cinta (videos de entrenamiento de 2.0, 1-dic)
+
+Videos de Eyve 2.0 (`D:\Desarrollo\Eyve_2_0\Videos Training`, 17-feb): capacitores SMD de bote
+plateado con letras negras y la banda oscura del negativo. Se juntaron los 5 videos con la misma
+cámara (2.5 min) y se corrieron con `simular_produccion.py` y el YOLO de 2.0
+(`v7/models/best.pt`, clase "IC").
+
+- Primero las anclas salían en los **reflejos del bote**: el motor tomaba como impresión lo más
+  extremo de la cara, y en el capacitor lo más extremo es el brillo. Ahora el lado de la tinta
+  (clara u oscura) se elige por cuál tiene más trazos delgados sueltos, o sea letras. En el IC
+  sigue saliendo la impresión clara (mismas cifras); prueba nueva con las escenas invertidas.
+- Aprende en el segundo 25 (12 piezas, 2 descartadas), anclas en el texto impreso, sin alertas.
+
+| Tracks juzgados (128 s) | OK | al revés | girada 90 |
+|---|---:|---:|---:|
+| Como vienen (54) | 51 | 1 | 2 |
+| Giradas 180 | 1 | 51 | 2 |
+| Giradas 90 | 0 | 2 | 52 |
+
+- Las 3 que no salieron OK están de verdad mal puestas en la cinta (están en el video): una con
+  la banda del negativo abajo (dijo "al revés") y dos con la banda a un lado (dijo "girada 90").
+  La "OK" de las giradas 180 es esa misma pieza al revés, que girada queda derecha.
+- Ningún "no calza" en estos videos.
+- Son pocas piezas y un solo número de parte; los dos videos con zoom y el de pockets vacíos no
+  se usaron.
+
 ## Cinta real (video de SBC, 30-nov)
 
 **Ver arriba: el video se repite; las cifras de esta sección están infladas.**

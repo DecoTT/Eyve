@@ -322,6 +322,8 @@ class MascaraCara:
         ref = gs[int(np.argmax(np.median(sim, axis=1)))]
         fuera = (~self._interior(ref)).astype(np.uint8)    # la orilla del pocket no cuenta
         al = [_alinear(ref, g, fuera) for g in gs]
+        # de qué lado es la impresión (clara u oscura), antes de todo lo demás
+        self._signo = self._elegir_signo(np.mean(al, axis=0))
         quita = None
         for _ in range(3):
             media = np.mean(al, axis=0)
@@ -343,11 +345,7 @@ class MascaraCara:
         inf.piezas, inf.tam = len(al), (w0, h0)
         inf.parecido = float(np.median(pare[buenas]))
         # tinta: lo que se aparta del cuerpo, del lado de la impresión
-        dentro = self._interior(media)
-        cuerpo = float(np.median(media[dentro]))
-        dev = media - cuerpo
-        alto, bajo = np.percentile(dev[dentro], 99.5), -np.percentile(dev[dentro], 0.5)
-        self._signo = 1.0 if alto >= bajo else -1.0
+        self._signo = self._elegir_signo(media)
         tintas = [self._tinta_de(a) for a in al]
         self._tinta = np.mean(tintas, axis=0).astype(np.float32)
         self.anclas = self._proponer(al, tintas)
@@ -465,7 +463,7 @@ class MascaraCara:
         # misma mancha: una letra es un trazo delgado y no sobrevive a abrir
         # con un disco; un logo lleno sí, pero no toca lo que varía.
         dev = media - float(np.median(media[dentro]))
-        lado = dev if np.percentile(dev[dentro], 99.5) >= -np.percentile(dev[dentro], 0.5) else -dev
+        lado = self._signo * dev
         c = max(float(np.percentile(lado[dentro], 99)), 0.03)
         k = max(5, int(round(0.06 * min(media.shape))) | 1)
         lleno = cv2.morphologyEx(((lado / c) > 0.5).astype(np.uint8), cv2.MORPH_OPEN,
@@ -476,6 +474,29 @@ class MascaraCara:
             if (q[parte] > 0).any():
                 q[cv2.dilate(parte.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0] = 1
         return q
+
+    def _elegir_signo(self, media) -> float:
+        """
+        +1 si la impresión es clara sobre el cuerpo (IC), -1 si es oscura
+        (capacitor electrolítico: letras negras sobre el bote plateado).  Gana
+        el lado con más trazos delgados sueltos (letras), no el más extremo:
+        en el capacitor lo más extremo eran los reflejos del bote, y las anclas
+        salían en los reflejos (videos de 2.0, 1-dic).
+        """
+        dentro = self._interior(media)
+        dev = media - float(np.median(media[dentro]))
+        k = max(5, int(round(0.06 * min(media.shape))) | 1)
+        disco = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+        cuenta = {}
+        for s in (1.0, -1.0):
+            d = s * dev
+            c = max(float(np.percentile(d[dentro], 99)), 0.03)
+            z = ((d / c) > 0.35).astype(np.uint8)
+            z[~dentro] = 0
+            delgado = z & (cv2.morphologyEx(z, cv2.MORPH_OPEN, disco) == 0)
+            n, _, st, _ = cv2.connectedComponentsWithStats(delgado.astype(np.uint8), 8)
+            cuenta[s] = int(sum(1 for i in range(1, n) if st[i, 4] >= 10))
+        return 1.0 if cuenta[1.0] >= cuenta[-1.0] else -1.0
 
     @staticmethod
     def _interior(g) -> np.ndarray:
