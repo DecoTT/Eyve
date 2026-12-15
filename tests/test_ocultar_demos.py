@@ -82,11 +82,11 @@ def settle(app, n=4):
 
 
 print("\n[1] Por defecto las demos están")
-check("las dos están en NAV_ITEMS",
+check("las tres están en NAV_ITEMS",
       set(DEMO_ITEMS) <= {k for k, _ in NAV_ITEMS}, str(DEMO_ITEMS))
 check("y visible_nav_items las enseña",
       set(DEMO_ITEMS) <= {k for k, _ in visible_nav_items()})
-check("son 8 entradas", len(visible_nav_items()) == 8,
+check("son 9 entradas", len(visible_nav_items()) == 9,
       str(len(visible_nav_items())))
 
 print("\n[2] Con el ajuste puesto, desaparecen de la lista")

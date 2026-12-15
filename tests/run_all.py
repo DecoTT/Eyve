@@ -23,6 +23,8 @@ SUITES: list[tuple[str, list[str], bool]] = [
     ("test_counting.py",        [],      False),
     ("test_conveyor_scene.py",  [],      False),
     ("test_counting_demo_screen.py", [], False),
+    ("test_golden_finger.py",   [],      False),
+    ("test_sorteo_screen.py",   [],      False),
     ("test_train_paths.py",     [],      False),
     ("test_paquete_portable.py", [],     False),
     ("test_merge_fragments.py", [],      False),

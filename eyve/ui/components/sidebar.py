@@ -20,10 +20,11 @@ NAV_ITEMS = [
     ("nav_production", "◉"),
     ("nav_demo",       "◱"),
     ("nav_cdemo",      "∑"),
+    ("nav_sorteo",     "▦"),
 ]
 
 #: Las que se pueden esconder desde Settings (ver `hide_demos`).
-DEMO_ITEMS = ("nav_demo", "nav_cdemo")
+DEMO_ITEMS = ("nav_demo", "nav_cdemo", "nav_sorteo")
 
 
 def visible_nav_items() -> list[tuple[str, str]]:

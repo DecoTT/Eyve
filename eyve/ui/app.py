@@ -280,6 +280,7 @@ class EyveApp(ctk.CTk):
         from eyve.ui.screens.production_screen import ProductionScreen
         from eyve.ui.screens.demo_screen import DemoScreen
         from eyve.ui.screens.counting_demo_screen import CountingDemoScreen
+        from eyve.ui.screens.sorteo_screen import SorteoScreen
 
         map_ = {
             "nav_home":       HomeScreen,
@@ -290,6 +291,7 @@ class EyveApp(ctk.CTk):
             "nav_production": ProductionScreen,
             "nav_demo":       DemoScreen,
             "nav_cdemo":      CountingDemoScreen,
+            "nav_sorteo":     SorteoScreen,
         }
         cls = map_.get(key)
         if cls is None:
