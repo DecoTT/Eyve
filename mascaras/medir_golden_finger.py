@@ -100,26 +100,43 @@ def casar(verdad: list, hallados: list, s: float) -> list:
     return out
 
 
-def tres_vias(hallazgos: list, receta: dict, margen: float) -> str:
-    """OK / REVISAR / NG de una pieza con ese margen (sin volver a inspeccionar)."""
-    hs = [dict(h, dudoso=GR.dudoso(h, receta, margen)) for h in hallazgos]
+def tres_vias(hallazgos: list, receta: dict, margen: float, k_incert: float = 0.0,
+              va_a: str = "revisar") -> str:
+    """
+    OK / REVISAR / NG de una pieza con ese margen (% del límite, o k veces la
+    incertidumbre si k > 0) y esa política de duda, sin volver a inspeccionar.
+    """
+    hs = []
+    for h in hallazgos:
+        c = dict(h)
+        GR.aplicar_duda(c, receta, GR.dudoso(c, receta, 0 if k_incert else margen, k_incert), va_a)
+        hs.append(c)
     ok, rev = veredicto_de(hs)
     return "OK" if ok else ("REVISAR" if rev else "NG")
 
 
+def _config(c: str) -> tuple[float, float]:
+    """'10' -> 10 % del límite; 'u1.5' -> 1.5 veces la incertidumbre."""
+    return (0.0, float(c[1:])) if c.startswith("u") else (float(c), 0.0)
+
+
 def correr(receta: dict, conjunto: str, n: int, guardar: Path | None = None,
            modelos: list[str] | None = None, px_por_mm: float | None = None,
-           margenes: tuple = (0, 10, 15)) -> dict:
+           margenes: tuple = ("0", "10", "15")) -> dict:
     modelos = modelos or list(receta["modelos"])
     insp = {mn: InspectorGF(receta, mn) for mn in modelos}
     base = SEMILLA[conjunto]
     piezas = Counter()
     por_tipo = defaultdict(Counter)
     errores_med = defaultdict(list)
+    #: error en las unidades de la regla (mm, % del lado, % del área), por
+    #: tipo: de aquí sale la incertidumbre que usa REVISAR
+    errores_regla = defaultdict(list)
+    errores_zona = defaultdict(list)
     confusion = Counter()
     malas = []
     t_ms = []
-    tres = {m: Counter() for m in margenes}
+    tres = {(m, va): Counter() for m in margenes for va in GR.DUDA_OPCIONES}
     for k in range(n):
         rng = np.random.default_rng(base + k)
         mn = modelos[k % len(modelos)]
@@ -128,8 +145,9 @@ def correr(receta: dict, conjunto: str, n: int, guardar: Path | None = None,
         t_ms.append(res.ms)
         # las cifras de siempre: sin margen (lo que diga la receta va aparte)
         res.ok = all(h["ok"] for h in res.hallazgos)
-        for m in margenes:
-            tres[m][("OK" if esc.ok else "NG", tres_vias(res.hallazgos, receta, m))] += 1
+        for (m, va), cn in tres.items():
+            pct, ku = _config(m)
+            cn[("OK" if esc.ok else "NG", tres_vias(res.hallazgos, receta, pct, ku, va))] += 1
         borde = any(cerca_del_limite(d, receta) for d in esc.verdad)
         clave = "cerca_limite" if borde else "claras"
         piezas[f"{clave}_n"] += 1
@@ -163,6 +181,12 @@ def correr(receta: dict, conjunto: str, n: int, guardar: Path | None = None,
             mv, mh = GR.medida_principal(d), GR.medida_principal(h)
             if mv is not None and mh is not None:
                 errores_med[d["tipo"]].append(mh - mv)
+            if h["tipo"] == d["tipo"] and h.get("zona") == d.get("zona") \
+                    and bool(h.get("expuesto")) == bool(d.get("expuesto")):
+                rv, rh = GR.medida_y_limite(d, receta), GR.medida_y_limite(h, receta)
+                if rv is not None and rh is not None:
+                    errores_regla[d["tipo"]].append(rh[0] - rv[0])
+                    errores_zona[f'{d["tipo"]}|{d.get("zona")}'].append(rh[0] - rv[0])
         # lo hallado que no corresponde a nada sembrado
         sobra = [h for j, h in enumerate(res.hallazgos) if j not in set(p for p in pares if p is not None)]
         for h in sobra:
@@ -185,6 +209,12 @@ def correr(receta: dict, conjunto: str, n: int, guardar: Path | None = None,
         if e:
             tipos[t]["error_medida_mm_mediana"] = float(np.median(np.abs(e)))
             tipos[t]["error_medida_mm_sesgo"] = float(np.median(e))
+        er = errores_regla.get(t, [])
+        if er:
+            tipos[t]["error_regla_p90"] = float(np.percentile(np.abs(er), 90))
+            tipos[t]["error_regla_mediana"] = float(np.median(np.abs(er)))
+            tipos[t]["error_regla_sesgo"] = float(np.median(er))
+            tipos[t]["error_regla_n"] = len(er)
     return {
         "receta": receta.get("nombre"), "conjunto": conjunto, "n": n,
         "modelos": modelos,
@@ -196,8 +226,9 @@ def correr(receta: dict, conjunto: str, n: int, guardar: Path | None = None,
         "confusion": {f"{a} -> {b}": v for (a, b), v in sorted(confusion.items())},
         "ms_mediana": float(np.median(t_ms)) if t_ms else 0,
         "px_por_mm": px_por_mm or receta.get("px_por_mm_nominal", 40.0),
-        "revisar": {str(m): {f"{v}->{e}": c for (v, e), c in sorted(cn.items())}
-                    for m, cn in tres.items()},
+        "revisar": {f"{m}|{va}": {f"{v}->{e}": c for (v, e), c in sorted(cn.items())}
+                    for (m, va), cn in tres.items()},
+        "errores_regla": {k: [float(x) for x in v] for k, v in errores_zona.items()},
         "malas": malas,
     }
 
@@ -224,18 +255,25 @@ def imprimir(r: dict) -> None:
               f"{c.get('veredicto_igual', 0):5d} {c.get('ng_no_visto', 0):9d} "
               f"{c.get('falsos_hallazgos', 0):6d}({c.get('falsos_hallazgos_ng', 0)})  "
               f"{c.get('error_medida_mm_mediana', float('nan')):.3f}")
-    print("\n  con REVISAR (margen alrededor del límite):")
-    print(f"  {'margen':>7s}  {'OK→OK':>6s} {'OK→REV':>6s} {'OK→NG':>6s}   "
-          f"{'NG→NG':>6s} {'NG→REV':>6s} {'NG→OK':>6s}   a revisar  falsos rech.  escapes")
+    print("\n  la duda junto al límite (margen: % del límite, o uK = K veces la incertidumbre):")
+    print(f"  {'margen':>8s} │ {'a revisar':>9s} {'f.rech':>6s} {'escapes':>7s} │ "
+          f"en duda→NG {'f.rech':>6s} {'escapes':>7s} │ en duda→OK {'f.rech':>6s} {'escapes':>7s}")
     p = r["piezas"]
     nok, nng = max(1, p.get("ok_verdad", 0)), max(1, p.get("ng_verdad", 0))
-    for m, c in r["revisar"].items():
-        g = lambda k: c.get(k, 0)                                   # noqa: E731
-        rev = g("OK->REVISAR") + g("NG->REVISAR")
-        print(f"  {m + ' %':>7s}  {g('OK->OK'):6d} {g('OK->REVISAR'):6d} {g('OK->NG'):6d}   "
-              f"{g('NG->NG'):6d} {g('NG->REVISAR'):6d} {g('NG->OK'):6d}   "
-              f"{100 * rev / max(1, r['n']):6.1f} %   {100 * g('OK->NG') / nok:6.1f} %   "
-              f"{100 * g('NG->OK') / nng:6.1f} %")
+    margenes = list(dict.fromkeys(k.split("|")[0] for k in r["revisar"]))
+    for m in margenes:
+        cols = []
+        for va in GR.DUDA_OPCIONES:
+            c = r["revisar"][f"{m}|{va}"]
+            g = lambda k: c.get(k, 0)                               # noqa: E731
+            fr, es = 100 * g("OK->NG") / nok, 100 * g("NG->OK") / nng
+            if va == "revisar":
+                rev = 100 * (g("OK->REVISAR") + g("NG->REVISAR")) / max(1, r["n"])
+                cols.append(f"{rev:8.1f}% {fr:5.1f}% {es:6.1f}%")
+            else:
+                cols.append(f"{'':10s} {fr:5.1f}% {es:6.1f}%")
+        etq = m if m.startswith("u") else m + " %"
+        print(f"  {etq:>8s} │ " + " │ ".join(cols))
 
 
 def main() -> int:
@@ -247,12 +285,13 @@ def main() -> int:
     ap.add_argument("--json")
     ap.add_argument("--px-mm", type=float, help="resolución de la escena (40 = 25 µm/px)")
     ap.add_argument("--margenes", default="0,10,15",
-                    help="márgenes de REVISAR a comparar, en %% del límite")
+                    help="márgenes de duda a comparar: N = N %% del límite, uK = K "
+                         "veces la incertidumbre del defecto (p. ej. 0,10,u1,u2)")
     a = ap.parse_args()
     receta = GR.cargar_receta(a.receta) if a.receta else GR.receta_ejemplo()
     t0 = time.time()
     r = correr(receta, a.set, a.n, Path(a.guardar_malas) if a.guardar_malas else None,
-               px_por_mm=a.px_mm, margenes=tuple(float(x) for x in a.margenes.split(",")))
+               px_por_mm=a.px_mm, margenes=tuple(a.margenes.split(",")))
     imprimir(r)
     print(f"\n  {time.time() - t0:.0f} s")
     if a.json:

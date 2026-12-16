@@ -91,8 +91,12 @@ RECETA_EJEMPLO: dict[str, Any] = {
     "nota": "Receta de muestra para probar Eyve. Los criterios de un cliente "
             "se cargan desde su propio archivo.",
     "px_por_mm_nominal": 40.0,
-    #: piezas con algo a ±este % de su límite van a REVISAR (0 = apagado)
+    #: piezas con algo a ±este % de su límite están en duda (0 = apagado)
     "margen_revisar_pct": 0,
+    #: o a ±k veces la incertidumbre de ese defecto (gana sobre el %; 0 = apagado)
+    "margen_revisar_incert": 0,
+    #: qué se hace con la duda: "revisar" (una persona), "ng" u "ok"
+    "duda_va_a": "revisar",
     "modelos": {"Ejemplo A": _MODELO_EJEMPLO_A, "Ejemplo B": _MODELO_EJEMPLO_B},
     "reglas": {
         "rayon":            {"bonding": {"ancho_max_mm": 0.1, "exposicion": False},
@@ -132,7 +136,8 @@ def cargar_receta(path: str | Path) -> dict:
         data = json.load(f)
     base = receta_ejemplo()
     for k in ("nombre", "nota", "px_por_mm_nominal", "refs", "fuera_de_alcance",
-              "margen_revisar_pct", "luz_desde"):
+              "margen_revisar_pct", "margen_revisar_incert", "duda_va_a",
+              "incertidumbre", "luz_desde"):
         if k in data:
             base[k] = data[k]
     if "modelos" in data:
@@ -284,20 +289,95 @@ def medida_y_limite(h: dict, receta: dict) -> Optional[tuple[float, float]]:
     return None
 
 
-def dudoso(h: dict, receta: dict, margen_pct: Optional[float] = None) -> bool:
+#: Incertidumbre de la medida (p90 del error contra la verdad), por
+#: "tipo|zona", en las unidades de su regla: mm, % del lado (nick) o % del
+#: área (rayón expuesto en non-bonding).  Medida en la escena sintética a
+#: 25 µm/px (set dev); con una cámara real se vuelve a medir con piezas de
+#: referencia y se pone en la receta (clave "incertidumbre").
+INCERTIDUMBRE_DEF: dict[str, float] = {
+    "dent|bonding": 0.022, "dent|non_bonding": 0.16,
+    "nodulo|bonding": 0.022, "nodulo|non_bonding": 0.16,
+    "punto_blanco|bonding": 0.05, "punto_blanco|non_bonding": 0.05,
+    "material_extrano|bonding": 0.08, "material_extrano|non_bonding": 0.08,
+    "cobre_expuesto|bonding": 0.043, "cobre_expuesto|non_bonding": 0.043,
+    "rayon|bonding": 0.014,            # ancho, mm
+    "rayon|non_bonding": 1.15,         # % del área expuesta
+    "nick|bonding": 1.9, "nick|non_bonding": 1.9,   # % del lado
+    "kapton_traslape": 0.03, "kapton_borde": 0.03,
+}
+
+#: lo que se hace con una pieza dudosa: la ve una persona, se rechaza o se acepta
+DUDA_OPCIONES = ("revisar", "ng", "ok")
+
+
+def incertidumbre(h: dict, receta: dict) -> Optional[float]:
+    clave = f'{h["tipo"]}|{h.get("zona", "")}'
+    tabla = dict(INCERTIDUMBRE_DEF)
+    tabla.update(receta.get("incertidumbre", {}))
+    return tabla.get(clave, tabla.get(h["tipo"]))
+
+
+def banda_duda(h: dict, receta: dict, margen_pct: Optional[float] = None,
+               k_incert: Optional[float] = None) -> Optional[float]:
     """
-    ¿La medida cae a ±margen % de su límite?  Ahí un pixel de error cambia el
-    veredicto: la pieza va a REVISAR (la ve una persona) en vez de decidirse.
-    `margen_revisar_pct` de la receta; 0 lo apaga.
+    Qué tan cerca de su límite está "en duda", en las unidades de la regla.
+    Con `margen_revisar_incert` (k > 0): k veces la incertidumbre de ese
+    defecto.  Si no: `margen_revisar_pct` % del límite.  None = no aplica.
     """
-    m = receta.get("margen_revisar_pct", 0) if margen_pct is None else margen_pct
-    if not m:
-        return False
     ml = medida_y_limite(h, receta)
     if ml is None or ml[1] <= 0:
+        return None
+    k = receta.get("margen_revisar_incert", 0) if k_incert is None else k_incert
+    if k:
+        u = incertidumbre(h, receta)
+        if u is not None:
+            return float(k) * u
+    m = receta.get("margen_revisar_pct", 0) if margen_pct is None else margen_pct
+    return float(m) / 100.0 * ml[1] if m else None
+
+
+def dudoso(h: dict, receta: dict, margen_pct: Optional[float] = None,
+           k_incert: Optional[float] = None) -> bool:
+    """
+    ¿La medida cae tan cerca de su límite que el error de medir puede cambiar
+    el veredicto?  Ahí no decide la máquina: ver `duda_va_a`.
+    `margen_revisar_pct` (% del límite) o `margen_revisar_incert` (veces la
+    incertidumbre de ese defecto); 0 los apaga.
+    """
+    b = banda_duda(h, receta, margen_pct, k_incert)
+    if not b:
         return False
-    v, lim = ml
-    return abs(v - lim) <= float(m) / 100.0 * lim
+    v, lim = medida_y_limite(h, receta)
+    return abs(v - lim) <= b
+
+
+def aplicar_duda(h: dict, receta: dict, dudoso_: bool,
+                 va_a: Optional[str] = None) -> None:
+    """
+    Decide un hallazgo dudoso según la política `duda_va_a` de la receta:
+    "revisar" (lo ve una persona), "ng" (en la duda se rechaza) u "ok" (en la
+    duda se acepta).  Deja `ok_regla` con lo que dijo la regla sola.
+    """
+    va_a = va_a or receta.get("duda_va_a", "revisar")
+    h.setdefault("ok_regla", h["ok"])
+    h.setdefault("motivo_regla", h.get("motivo", ""))
+    h["ok"], h["motivo"] = h["ok_regla"], h["motivo_regla"]
+    h["dudoso"] = False
+    h.pop("duda", None)
+    if not dudoso_:
+        return
+    if va_a == "revisar":
+        h["dudoso"] = True
+    elif va_a == "ng":
+        h["duda"] = "ng"
+        if h["ok_regla"]:
+            h["motivo"] += " — junto al límite: se rechaza por la duda"
+        h["ok"] = False
+    else:
+        h["duda"] = "ok"
+        if not h["ok_regla"]:
+            h["motivo"] += " — junto al límite: se acepta por la duda"
+        h["ok"] = True
 
 
 # ── geometría de un modelo ───────────────────────────────────────────────────

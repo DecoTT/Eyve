@@ -455,7 +455,7 @@ class InspectorGF:
         Minv = cv2.invertAffineTransform(M)
         for h in hall:
             h["ok"], h["motivo"] = GR.evaluar(h, self.receta)
-            h["dudoso"] = GR.dudoso(h, self.receta)
+            GR.aplicar_duda(h, self.receta, GR.dudoso(h, self.receta))
             if "bbox" in h:
                 x, y, w, hh = h["bbox"]
                 p = Minv @ np.array([x + w / 2, y + hh / 2, 1.0])

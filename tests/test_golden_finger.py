@@ -275,6 +275,40 @@ try:
 finally:
     shutil.rmtree(tmp_r, ignore_errors=True)
 
+print("\n[11] La duda según el error de medir, y qué hacer con ella")
+ru = GR.receta_ejemplo()                                       # dent bonding: máx 0.2 mm
+check("banda por incertidumbre: k veces la del defecto",
+      abs(GR.banda_duda(dent(0.19), ru, 0, 2) - 2 * GR.INCERTIDUMBRE_DEF["dent|bonding"]) < 1e-9)
+check("con k la banda no depende del límite (dent grande en non-bonding)",
+      GR.banda_duda({"tipo": "dent", "zona": "non_bonding", "diam_mm": 0.9}, ru, 0, 1)
+      == GR.INCERTIDUMBRE_DEF["dent|non_bonding"])
+check("la receta puede poner su propia incertidumbre",
+      GR.banda_duda(dent(0.19), dict(ru, incertidumbre={"dent|bonding": 0.1}), 0, 1) == 0.1)
+check("0.19 contra 0.20 con 1x0.022: dudoso", GR.dudoso(dent(0.19), ru, 0, 1))
+check("0.15 contra 0.20 con 1x0.022: no", not GR.dudoso(dent(0.15), ru, 0, 1))
+
+
+def juzgar(d, va):
+    h = dent(d)
+    h["ok"], h["motivo"] = GR.evaluar(h, ru)
+    GR.aplicar_duda(h, ru, GR.dudoso(h, ru, 0, 1), va)
+    return h
+
+
+check("duda→revisar: queda dudoso, la regla intacta",
+      juzgar(0.19, "revisar")["dudoso"] and juzgar(0.19, "revisar")["ok"])
+hn = juzgar(0.19, "ng")
+check("duda→ng: un 0.19 se rechaza y lo dice", not hn["ok"] and "por la duda" in hn["motivo"],
+      hn["motivo"])
+check("duda→ng: un 0.21 ya era NG, sin nota", "por la duda" not in juzgar(0.21, "ng")["motivo"])
+ho = juzgar(0.21, "ok")
+check("duda→ok: un 0.21 se acepta y lo dice", ho["ok"] and "por la duda" in ho["motivo"])
+check("lejos del límite la política no cambia nada",
+      not juzgar(0.40, "ok")["ok"] and juzgar(0.05, "ng")["ok"])
+h2 = juzgar(0.19, "ng")
+GR.aplicar_duda(h2, ru, False)
+check("aplicar_duda se puede repetir: vuelve a lo de la regla", h2["ok"] and "duda" not in h2["motivo"])
+
 print()
 if fails:
     print(f"FALLARON {len(fails)}:")

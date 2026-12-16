@@ -180,6 +180,13 @@ try:
     check("su foto queda en revisar/", any((L2._dir() / "revisar").glob("*.jpg")))
     scr._receta["margen_revisar_pct"] = 0
 
+    print("\n[5c] La receta dice qué hace con la duda")
+    from eyve.ui.screens.sorteo_screen import _texto_duda
+    check("sin margen no dice nada", _texto_duda({}) == "")
+    td = _texto_duda({"margen_revisar_incert": 1.5, "duda_va_a": "ng"})
+    check("con margen por error de medir y NG lo dice",
+          "1.5" in td and t("sorteo_duda_ng") in td, td)
+
     print("\n[6] Textos en los dos idiomas")
     from eyve.i18n.es import STRINGS as ES
     from eyve.i18n.en import STRINGS as EN

@@ -54,6 +54,17 @@ _PAUSA_AUTO = 1.2
 
 
 
+def _texto_duda(receta: dict) -> str:
+    """Qué hace la receta con lo que cae junto a su límite (vacío si nada)."""
+    k = receta.get("margen_revisar_incert", 0)
+    pct = receta.get("margen_revisar_pct", 0)
+    if not (k or pct):
+        return ""
+    banda = t("sorteo_duda_incert", k=k) if k else t("sorteo_duda_pct", p=pct)
+    va = receta.get("duda_va_a", "revisar")
+    return "\n" + t("sorteo_duda", banda=banda, va=t(f"sorteo_duda_{va}"))
+
+
 def _orden(h: dict) -> int:
     """NG seguros primero, luego lo dudoso, luego lo tolerado."""
     return 1 if h.get("dudoso") else (0 if not h["ok"] else 2)
@@ -100,7 +111,7 @@ class SorteoScreen(ctk.CTkFrame):
         self._modelo_menu.configure(values=nombres)
         self._modelo_menu.set(self._modelo)
         avisos = self._receta.get("_avisos", [])
-        txt = self._receta.get("nombre", "")
+        txt = self._receta.get("nombre", "") + _texto_duda(self._receta)
         if avisos:
             txt += "\n⚠ " + t("sorteo_receta_geom") + ":\n" + "\n".join(avisos)
         self._receta_lbl.configure(text=txt, text_color=T.WARN if avisos else T.TEXT_PRI)

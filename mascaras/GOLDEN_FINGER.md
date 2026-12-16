@@ -51,12 +51,22 @@ recuerda la última receta cargada (`sorteo_receta` en `~/.eyve/config.json`).
      prueba y si sale del borde de la tablilla.
 5. Cada hallazgo se juzga con su regla; la pieza es NG si uno no pasa.  El
    motivo dice la medida, el límite y la referencia de la receta.
-6. **REVISAR** (opcional, `"margen_revisar_pct"` en la receta; 0 lo apaga):
-   un hallazgo cuya medida cae a ±margen % de su límite es *dudoso*: ahí un
-   pixel de error cambia el veredicto.  La pieza es NG si algo no pasa y no
-   está en duda; si no, REVISAR si algo está en duda; si no, OK.  En la
-   pantalla la persona la mira a 15× y la marca OK o NG; el lote cuenta las
-   pendientes y guarda la decisión (`piezas.csv`: «NG (revisada)»).
+6. **La duda junto al límite** (opcional; todo en 0 = apagado).  Un hallazgo
+   es *dudoso* si su medida cae tan cerca del límite que el error de medir
+   puede cambiar el veredicto:
+   - `"margen_revisar_incert": k` → a ±k veces la incertidumbre de ese
+     defecto (`gf_receta.INCERTIDUMBRE_DEF`, p90 del error medido contra la
+     verdad, por tipo y zona, en las unidades de su regla; la receta puede
+     traer la suya en `"incertidumbre"`).  Es lo recomendado: no depende del
+     tamaño del límite.
+   - `"margen_revisar_pct": m` → a ±m % del límite.
+   - `"duda_va_a"`: `"revisar"` (la pieza va a REVISAR: la mira una persona a
+     15× y la marca OK o NG en la pantalla; el lote cuenta las pendientes y
+     guarda la decisión, `piezas.csv`: «NG (revisada)»), `"ng"` (en la duda
+     se rechaza) u `"ok"` (en la duda se acepta).  Con `ng`/`ok` el motivo
+     dice «junto al límite: se rechaza/acepta por la duda».
+   La incertidumbre por defecto sale de la escena sintética a 25 µm/px; con
+   una cámara real hay que volver a medirla con piezas de referencia.
 
 ## Lo que no hace
 
@@ -83,8 +93,9 @@ python mascaras/medir_golden_finger.py --receta R.json --set holdout --n 400 --j
 no se usó para ajustar y es el número que cuenta; `holdout2` (950000..) es
 otro sin usar, para volver a medir después de corregir algo que salió en el
 primero.  `--px-mm 100` hace la escena a 10 µm/px (mismas piezas, otra
-cámara); `--margenes 0,10,15` compara márgenes de REVISAR sobre las mismas
-piezas.  Se reportan aparte las
+cámara); `--margenes 0,10,u1,u2` compara márgenes de duda (N = % del límite,
+uK = K veces la incertidumbre) y las tres políticas sobre las mismas piezas.
+El JSON trae `errores_regla` por tipo y zona: de ahí sale la incertidumbre.  Se reportan aparte las
 piezas con un defecto a ±15 % de su límite: ahí un pixel de error de medida
 cambia el veredicto.
 

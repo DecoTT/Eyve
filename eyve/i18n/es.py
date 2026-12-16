@@ -669,4 +669,10 @@ STRINGS = {
     'sorteo_revisada_ok': 'Revisada: OK',
     'sorteo_revisada_ng': 'Revisada: NG',
     'sorteo_revisada': 'Pieza {n} revisada: {r}',
+    'sorteo_duda': 'Junto al límite ({banda}): {va}',
+    'sorteo_duda_incert': '±{k}× el error de medir',
+    'sorteo_duda_pct': '±{p} % del límite',
+    'sorteo_duda_revisar': 'la revisa una persona',
+    'sorteo_duda_ng': 'se rechaza',
+    'sorteo_duda_ok': 'se acepta',
 }

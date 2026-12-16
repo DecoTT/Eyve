@@ -670,4 +670,10 @@ STRINGS = {
     'sorteo_revisada_ok': 'Reviewed: OK',
     'sorteo_revisada_ng': 'Reviewed: NG',
     'sorteo_revisada': 'Board {n} reviewed: {r}',
+    'sorteo_duda': 'Close to the limit ({banda}): {va}',
+    'sorteo_duda_incert': '±{k}× the measuring error',
+    'sorteo_duda_pct': '±{p} % of the limit',
+    'sorteo_duda_revisar': 'a person checks it',
+    'sorteo_duda_ng': 'rejected',
+    'sorteo_duda_ok': 'accepted',
 }
