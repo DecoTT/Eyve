@@ -94,7 +94,8 @@ _escondidas["v"] = True
 check("ya no están",
       not (set(DEMO_ITEMS) & {k for k, _ in visible_nav_items()}),
       str([k for k, _ in visible_nav_items()]))
-check("quedan 6", len(visible_nav_items()) == 6, str(len(visible_nav_items())))
+check("quedan 7 (el Sorteo es de producción: no se esconde)", len(visible_nav_items()) == 7,
+      str(len(visible_nav_items())))
 check("y no se llevó por delante ninguna otra",
       {k for k, _ in visible_nav_items()}
       == {k for k, _ in NAV_ITEMS} - set(DEMO_ITEMS))

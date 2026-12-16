@@ -309,6 +309,82 @@ h2 = juzgar(0.19, "ng")
 GR.aplicar_duda(h2, ru, False)
 check("aplicar_duda se puede repetir: vuelve a lo de la regla", h2["ok"] and "duda" not in h2["motivo"])
 
+print("\n[12] Dataset sintético para la IA")
+from eyve.demo import gf_dataset as GDS                       # noqa: E402
+from eyve.modules import gf_ia as GIA                         # noqa: E402
+from eyve.demo import golden_finger as GDm                    # noqa: E402
+rx = GR.receta_ejemplo()
+mx = next(iter(rx["modelos"]))
+e = GDm.pieza_al_azar(rx, mx, np.random.default_rng(3), p_limpia=0.0)
+check("cada defecto sembrado trae su caja", all("caja_px" in d for d in e.verdad
+                                               if d["tipo"] not in GDm.TIPOS_KAPTON))
+check("los tramos cubren todo el ancho", GIA.tramos(2000)[-1] + GIA.TRAMO == 2000
+      and GIA.tramos(500) == [0])
+lin = GDS.etiquetas_tramo([(3, (100, 50, 120, 70))], 0, 640, 400)
+check("una caja dentro sale en formato YOLO", len(lin) == 1 and lin[0].startswith("3 "))
+check("una caja cortada a la mitad o menos no sale",
+      GDS.etiquetas_tramo([(3, (630, 50, 660, 70))], 0, 640, 400) == [])
+check("el rayón expuesto es su propia clase",
+      GDS.clase_de({"tipo": "rayon", "expuesto": True}) == "rayon_expuesto"
+      and GDS.clase_de({"tipo": "nick"}) is None)
+tmpd = Path(tempfile.mkdtemp())
+try:
+    pj = GDS.construir(tmpd / "GF", [rx], piezas=2)
+    check("el dataset es un proyecto Eyve con sus clases",
+          pj.class_names[:len(GDS.CLASES_IA)] == list(GDS.CLASES_IA)
+          and pj.raw_image_count() > 0)
+    from eyve.core.project_manager import load_project           # noqa: E402
+    from eyve.training.train_manager import train_args_de        # noqa: E402
+    check("el proyecto entrena sin espejo (la luz viene de un lado)",
+          train_args_de(load_project(tmpd / "GF")).get("fliplr") == 0.0)
+
+    print("\n[13] La IA junto al clásico")
+    E = np.zeros((100, 200), np.int32)
+    E[10:90, 20:60] = 1
+    E[10:90, 100:140] = 2
+    Zb = np.zeros((100, 200), bool)
+    Zb[60:90] = True
+    clasico = [{"tipo": "dent", "zona": "bonding", "pad": 0, "diam_mm": 0.3,
+                "bbox": (30, 65, 10, 10)},
+               {"tipo": "rayon", "zona": "non_bonding", "pad": 1, "expuesto": False,
+                "largo_mm": 0.5, "ancho_mm": 0.08, "pct_area": 0.5, "bbox": (110, 20, 6, 20)}]
+    dets = [{"clase": "nodulo", "conf": 0.9, "caja": (29, 64, 41, 76)},
+            {"clase": "rayon_expuesto", "conf": 0.8, "caja": (109, 19, 117, 41)},
+            {"clase": "cobre_expuesto", "conf": 0.6, "caja": (40, 30, 46, 36)},
+            {"clase": "punto_blanco", "conf": 0.2, "caja": (45, 40, 50, 45)},
+            {"clase": "dent", "conf": 0.9, "caja": (70, 30, 80, 40)}]
+    rf = dict(rx, detector_ia={"modelo": "x", "conf": 0.35, "conf_tipo": 0.5})
+    nuevos = GIA.fusionar(clasico, dets, E, Zb, None, 40.0, rf, None, lambda i: 4.0)
+    check("corrige el tipo entre los que se miden por diámetro",
+          clasico[0]["tipo"] == "nodulo" and clasico[0]["diam_mm"] == 0.3)
+    check("corrige la exposición de un rayón", clasico[1]["expuesto"] is True)
+    check("agrega lo que el clásico no vio, con su zona y su pad",
+          len(nuevos) == 1 and nuevos[0]["tipo"] == "cobre_expuesto"
+          and nuevos[0]["pad"] == 0 and nuevos[0]["zona"] == "non_bonding"
+          and nuevos[0]["ia_sola"], str(nuevos))
+    check("lo de poca confianza o fuera de los pads no entra",
+          not any(n["tipo"] in ("punto_blanco", "dent") for n in nuevos))
+    check("sin modelo en la receta no hay IA", GIA.detector_de(rx) is None)
+    check("con un modelo que no existe tampoco (y no revienta)",
+          GIA.detector_de(dict(rx, detector_ia={"modelo": str(tmpd / "no.pt")})) is None)
+
+    print("\n[14] Fotos reales al proyecto, pre-etiquetadas")
+    import cv2                                                     # noqa: E402
+    from eyve.modules import gf_ajuste as GAJ                      # noqa: E402
+    fotos_d = tmpd / "L9" / "fotos"
+    fotos_d.mkdir(parents=True)
+    for k in range(2):
+        ek = GDm.pieza_al_azar(rx, mx, np.random.default_rng(40 + k), p_limpia=0.0,
+                               px_por_mm=60)
+        cv2.imwrite(str(fotos_d / f"{k:04d}.jpg"), ek.img)
+    c = GAJ.importar(tmpd / "GF", fotos_d, rx, mx)
+    reales = list((tmpd / "GF" / "raw" / "images" / "reales").glob("*.jpg"))
+    check("cada foto entra en tramos a 40 px/mm", c["tramos"] == len(reales) > 0
+          and all(cv2.imread(str(r)).shape[1] <= GIA.TRAMO for r in reales), str(c))
+    check("con lo que vio la inspección como pre-etiqueta", c["cajas"] > 0, str(c))
+finally:
+    shutil.rmtree(tmpd, ignore_errors=True)
+
 print()
 if fails:
     print(f"FALLARON {len(fails)}:")

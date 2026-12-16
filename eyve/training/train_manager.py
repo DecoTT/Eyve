@@ -56,6 +56,16 @@ class TrainProgress:
 
 ProgressCallback = Callable[[TrainProgress], None]
 
+#: argumentos de Ultralytics que un proyecto puede fijar (project.yaml,
+#: train_args): aumentos que no tienen sentido para esa pieza
+TRAIN_ARGS_OK = {"fliplr", "flipud", "degrees", "scale", "translate", "mosaic",
+                 "hsv_h", "hsv_s", "hsv_v", "mixup", "close_mosaic"}
+
+
+def train_args_de(project: Project) -> dict:
+    return {k: v for k, v in (getattr(project, "train_args", None) or {}).items()
+            if k in TRAIN_ARGS_OK}
+
 
 def last_training_date(project: Project) -> Optional[datetime]:
     """When the project was last trained (from training_metadata.yaml), or None."""
@@ -181,6 +191,7 @@ class TrainManager:
                 name="train",
                 exist_ok=True,
                 verbose=False,
+                **train_args_de(self._project),
             )
 
             # copy best model to project/models/

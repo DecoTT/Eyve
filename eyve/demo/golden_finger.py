@@ -340,6 +340,7 @@ def generar(modelo: dict, receta: dict, defectos: list[dict],
                (xe - sg * 0.2, yb)]
         cv2.fillPoly(big, [np.round(L.poly(pts) * SS).astype(np.int32)], 0)
         d["cx_px"], d["cy_px"] = L.px(xe, d["y_mm"])
+        d["_poly"] = L.poly(pts)
     m_pads = cv2.resize(big, (W, H), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
     del big
 
@@ -376,6 +377,7 @@ def generar(modelo: dict, receta: dict, defectos: list[dict],
             poly = L.poly(pts)
             sl, m = _cobertura_local(img.shape, poly)
             _mezclar(img, sl, m, COBRE * rng.uniform(0.92, 1.05))
+            d["_poly"] = poly
             d["cx_px"], d["cy_px"] = L.px(xe + sg * d["ancho_mm"] / 2, d["y_mm"])
             continue
         if t == "rayon":
@@ -388,6 +390,7 @@ def generar(modelo: dict, receta: dict, defectos: list[dict],
             pts = np.array([p0 - n, mid - n, p1 - n * 0.5, p1 + n * 0.5, mid + n, p0 + n],
                            np.float32)
             sl, m = _cobertura_local(img.shape, pts)
+            d["_poly"] = pts
             if d["expuesto"]:
                 color = NIQUEL if d["material"] == "ni" else COBRE
                 _mezclar(img, sl, m, color, 0.95)
@@ -398,6 +401,7 @@ def generar(modelo: dict, receta: dict, defectos: list[dict],
         poly = _blob(rng, cx, cy, d["rx_mm"] * s, d["ry_mm"] * s, d["ang"],
                      irreg=0.12 if t in ("dent", "nodulo") else 0.2)
         d["diam_mm"] = _feret(poly) / s
+        d["_poly"] = poly
         sl, m = _cobertura_local(img.shape, poly, pad=8)
         y0, y1, x0, x1 = sl
         if t == "cobre_expuesto":
@@ -496,6 +500,7 @@ def generar(modelo: dict, receta: dict, defectos: list[dict],
             poly = _blob(rng, d["cx_px"], d["cy_px"], d["rx_mm"] * s, d["ry_mm"] * s,
                          d["ang"], irreg=0.3)
             d["diam_mm"] = _feret(poly) / s
+            d["_poly"] = poly
             sl, m = _cobertura_local(img.shape, poly)
             _mezclar(img, sl, m, BASURA, 0.95)
 
@@ -526,6 +531,12 @@ def generar(modelo: dict, receta: dict, defectos: list[dict],
         if "cx_px" in d:
             p = M @ np.array([d["cx_px"], d["cy_px"], 1.0])
             d["cx_px"], d["cy_px"] = float(p[0]), float(p[1])
+        poly = d.pop("_poly", None)
+        if poly is not None:
+            # la caja del defecto en el cuadro final (para etiquetas de YOLO)
+            q = np.c_[np.asarray(poly, np.float64).reshape(-1, 2), np.ones(len(poly))] @ M.T
+            d["caja_px"] = (float(q[:, 0].min()), float(q[:, 1].min()),
+                            float(q[:, 0].max()), float(q[:, 1].max()))
         d["ok"], d["motivo"] = GR.evaluar(d, receta)
         ok = ok and d["ok"]
     return Escena(img=img, verdad=verdad, ok=ok, px_por_mm=s, modelo=nombre_modelo, M=M)

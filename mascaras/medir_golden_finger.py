@@ -284,11 +284,20 @@ def main() -> int:
     ap.add_argument("--guardar-malas")
     ap.add_argument("--json")
     ap.add_argument("--px-mm", type=float, help="resolución de la escena (40 = 25 µm/px)")
+    ap.add_argument("--ia", help="pesos del detector entrenado (best.pt); 'no' lo apaga")
+    ap.add_argument("--ia-conf", type=float, default=0.35, help="confianza para un hallazgo nuevo")
+    ap.add_argument("--ia-conf-tipo", type=float, default=0.5,
+                    help="confianza para cambiar el tipo de un hallazgo del clásico")
     ap.add_argument("--margenes", default="0,10,15",
                     help="márgenes de duda a comparar: N = N %% del límite, uK = K "
                          "veces la incertidumbre del defecto (p. ej. 0,10,u1,u2)")
     a = ap.parse_args()
     receta = GR.cargar_receta(a.receta) if a.receta else GR.receta_ejemplo()
+    if a.ia == "no":
+        receta.pop("detector_ia", None)
+    elif a.ia:
+        receta["detector_ia"] = {"modelo": str(Path(a.ia).resolve()), "conf": a.ia_conf,
+                                 "conf_tipo": a.ia_conf_tipo}
     t0 = time.time()
     r = correr(receta, a.set, a.n, Path(a.guardar_malas) if a.guardar_malas else None,
                px_por_mm=a.px_mm, margenes=tuple(a.margenes.split(",")))

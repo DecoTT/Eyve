@@ -137,7 +137,7 @@ def cargar_receta(path: str | Path) -> dict:
     base = receta_ejemplo()
     for k in ("nombre", "nota", "px_por_mm_nominal", "refs", "fuera_de_alcance",
               "margen_revisar_pct", "margen_revisar_incert", "duda_va_a",
-              "incertidumbre", "luz_desde"):
+              "incertidumbre", "luz_desde", "detector_ia"):
         if k in data:
             base[k] = data[k]
     if "modelos" in data:
@@ -151,6 +151,7 @@ def cargar_receta(path: str | Path) -> dict:
     if "kapton" in data:
         base["kapton"].update(data["kapton"])
     base["_archivo"] = str(path)
+    base["_dir"] = str(Path(path).resolve().parent)    # rutas relativas (detector_ia)
     base["_avisos"] = [f"{nombre}: {p}" for nombre, m in base["modelos"].items()
                        for p in problemas_geometria(m)]
     return base
@@ -257,6 +258,11 @@ def evaluar(h: dict, receta: dict) -> tuple[bool, str]:
     return False, f"{nombre} en {zt}: regla sin límite {r!r}"
 
 
+def _regla(h: dict, receta: dict):
+    regla = receta["reglas"].get(h["tipo"], {})
+    return regla.get(h.get("zona", "non_bonding"), regla.get("todas", "no"))
+
+
 def medida_y_limite(h: dict, receta: dict) -> Optional[tuple[float, float]]:
     """
     La medida del hallazgo y el límite numérico que la decide, si la regla
@@ -345,9 +351,18 @@ def dudoso(h: dict, receta: dict, margen_pct: Optional[float] = None,
     incertidumbre de ese defecto); 0 los apaga.
     """
     b = banda_duda(h, receta, margen_pct, k_incert)
-    if not b:
+    ml = medida_y_limite(h, receta)
+    if h.get("ia_sola") and ml is not None:
+        # medida tomada de la caja de la IA: gruesa.  Cerca del límite no
+        # decide la máquina, aunque la receta no pida margen
+        from eyve.modules.gf_ia import INCERT_CAJA
+        u = INCERT_CAJA["pct_area"] if (h["tipo"] == "rayon" and h.get("expuesto")
+                                         and "exposicion" in str(_regla(h, receta))) \
+            else INCERT_CAJA["mm"]
+        b = max(b or 0.0, u)
+    if not b or ml is None:
         return False
-    v, lim = medida_y_limite(h, receta)
+    v, lim = ml
     return abs(v - lim) <= b
 
 

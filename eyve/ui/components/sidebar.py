@@ -24,7 +24,8 @@ NAV_ITEMS = [
 ]
 
 #: Las que se pueden esconder desde Settings (ver `hide_demos`).
-DEMO_ITEMS = ("nav_demo", "nav_cdemo", "nav_sorteo")
+#: (el Sorteo no: con cámara y lote es una herramienta de producción)
+DEMO_ITEMS = ("nav_demo", "nav_cdemo")
 
 
 def visible_nav_items() -> list[tuple[str, str]]:

@@ -68,6 +68,50 @@ recuerda la última receta cargada (`sorteo_receta` en `~/.eyve/config.json`).
    La incertidumbre por defecto sale de la escena sintética a 25 µm/px; con
    una cámara real hay que volver a medirla con piezas de referencia.
 
+## La IA (detector entrenado)
+
+El clásico mide bien pero no ve lo chico y de poco contraste (nódulos y
+cobre de 0.1 mm) y a veces se equivoca de tipo (rayón con cobre a la vista).
+Un YOLO entrenado hace esas dos cosas y nada más (`eyve/modules/gf_ia.py`):
+
+- **Encuentra** lo que el clásico no vio → hallazgo nuevo (`ia_sola`), con
+  la medida aproximada por la caja.
+- **Corrige el tipo** de un hallazgo del clásico, solo entre tipos que se
+  miden igual (diámetro con diámetro; rayón con/sin exposición).
+
+La medida que decide y el veredicto siguen siendo del inspector y la receta;
+nick, peel off y la cinta no pasan por la IA.  La IA ve la imagen enderezada
+a 40 px/mm en tramos de 640 px; aprendió con la luz desde arriba-izquierda y,
+si la receta dice otra esquina, se le da la foto en espejo.
+
+Receta: `"detector_ia": {"modelo": "GF_Sorteo/models/best.pt", "conf": 0.35,
+"conf_tipo": 0.5}` (ruta relativa a la receta).  Sin la clave o sin
+Ultralytics, el inspector trabaja solo.
+
+**Dataset**: `python -m eyve.demo.gf_dataset --out <proyecto> --piezas 2400
+--receta R.json --receta ejemplo` hace un proyecto Eyve normal (tramos +
+etiquetas YOLO, clases `CLASES_IA`, `train_args: {fliplr: 0}` porque en espejo
+un dent parece nódulo).  Semillas desde 2 000 000: no se cruzan con las de
+medir.  Se entrena como cualquier proyecto (pantalla Entrenamiento o
+`python -m eyve.demo.train --out <proyecto> --skip-dataset`).
+
+**Fotos reales** (ajuste a una cámara y una luz):
+1. En Sorteo, fuente **Cámara**, lote de ajuste con **Guardar todas las
+   fotos**: cada pieza deja su foto sin dibujos en `<lote>/fotos/` y la
+   persona la juzga (botones Revisada OK/NG en todas; el lote guarda
+   `maquina_vs_persona`).
+2. `python -m eyve.modules.gf_ajuste --proyecto <proyecto> --fotos
+   <lote>/fotos --receta R.json --modelo "Modelo 1"`: endereza, lleva a
+   40 px/mm, corta en tramos y pre-etiqueta con lo que vio la inspección
+   (`raw/images/reales/`).
+3. Etiquetado: corregir las cajas.  Entrenamiento: reentrenar desde el
+   modelo actual.
+
+**Cámara** en Sorteo: vista en vivo con la nitidez (para enfocar), foto a la
+resolución más alta que dé (`sorteo_camara_res`, `sorteo_camara` en
+config).  La escala no se calibra (se mide con el paso de los pads); si sale
+más gruesa que 25 µm/px la pantalla avisa.
+
 ## Lo que no hace
 
 - Pad opaco (dull pad) y rugosidad: se deciden con microscopio/SEM o
@@ -93,7 +137,7 @@ python mascaras/medir_golden_finger.py --receta R.json --set holdout --n 400 --j
 no se usó para ajustar y es el número que cuenta; `holdout2` (950000..) es
 otro sin usar, para volver a medir después de corregir algo que salió en el
 primero.  `--px-mm 100` hace la escena a 10 µm/px (mismas piezas, otra
-cámara); `--margenes 0,10,u1,u2` compara márgenes de duda (N = % del límite,
+cámara); `--ia best.pt` (o `--ia no`) mide con o sin la IA; `--margenes 0,10,u1,u2` compara márgenes de duda (N = % del límite,
 uK = K veces la incertidumbre) y las tres políticas sobre las mismas piezas.
 El JSON trae `errores_regla` por tipo y zona: de ahí sale la incertidumbre.  Se reportan aparte las
 piezas con un defecto a ±15 % de su límite: ahí un pixel de error de medida

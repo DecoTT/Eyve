@@ -50,11 +50,16 @@ class Pieza:
     decision: str = ""
 
     @property
-    def resultado(self) -> str:
-        """OK / NG / REVISAR (pendiente); una revisada vale lo que decidió la persona."""
+    def maquina(self) -> str:
+        """Lo que dijo la máquina: OK / NG / REVISAR."""
         if self.revisar:
-            return self.decision or "REVISAR"
+            return "REVISAR"
         return "OK" if self.ok else "NG"
+
+    @property
+    def resultado(self) -> str:
+        """OK / NG / REVISAR (pendiente); si la vio una persona, vale lo que decidió."""
+        return self.decision or self.maquina
 
 
 @dataclass
@@ -120,6 +125,30 @@ class LoteSorteo:
         pz.decision = "OK" if ok else "NG"
         self._anexar(pz, nota="revisada")
         return pz
+
+    def corregir(self, n: int, ok: bool) -> Pieza:
+        """
+        Lo que dijo una persona de la pieza n, aunque la máquina sí la haya
+        decidido (al ajustar con tablillas reales se juzga cada una a 15×).
+        Vale sobre lo de la máquina; la máquina queda en `maquina`.
+        """
+        if self.piezas[n - 1].revisar:
+            return self.resolver(n, ok)
+        pz = self.piezas[n - 1]
+        pz.decision = "OK" if ok else "NG"
+        self._anexar(pz, nota="persona")
+        return pz
+
+    def comparacion(self) -> dict:
+        """Máquina contra persona, en las piezas que juzgó una persona."""
+        vistas = [p for p in self.piezas if p.decision]
+        return {"juzgadas": len(vistas),
+                "coinciden": sum(1 for p in vistas if p.maquina == p.decision),
+                "maquina_ng_persona_ok": sum(1 for p in vistas
+                                            if p.maquina == "NG" and p.decision == "OK"),
+                "maquina_ok_persona_ng": sum(1 for p in vistas
+                                            if p.maquina == "OK" and p.decision == "NG"),
+                "revisar": sum(1 for p in vistas if p.maquina == "REVISAR")}
 
     @property
     def ok_count(self) -> int:
@@ -191,19 +220,22 @@ class LoteSorteo:
             "ng_por_defecto": {GR.DEFECTOS.get(k, k): v
                                for k, v in self.ng_por_defecto().most_common()},
             "cerrado": self.cerrado,
+            **({"maquina_vs_persona": self.comparacion()}
+               if any(p.decision for p in self.piezas) else {}),
         }
 
     def guardar(self) -> Path:
         d = self._dir()
         res = self.resumen()
-        res["piezas"] = [dict(asdict(p), resultado=p.resultado) for p in self.piezas]
+        res["piezas"] = [dict(asdict(p), resultado=p.resultado, maquina=p.maquina)
+                         for p in self.piezas]
         (d / "lote.json").write_text(json.dumps(res, indent=2, ensure_ascii=False), "utf-8")
         with open(d / "resumen.csv", "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
             for k, v in self.resumen().items():
-                if k == "ng_por_defecto":
+                if k in ("ng_por_defecto", "maquina_vs_persona"):
                     for kk, vv in v.items():
-                        w.writerow([f"NG {kk}", vv])
+                        w.writerow([f"NG {kk}" if k == "ng_por_defecto" else kk, vv])
                 else:
                     w.writerow([k, v])
         return d

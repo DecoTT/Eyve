@@ -50,6 +50,7 @@ from typing import Optional
 import cv2
 import numpy as np
 
+from eyve.modules import gf_ia as GIA
 from eyve.modules import gf_receta as GR
 
 
@@ -133,10 +134,12 @@ class InspectorGF:
     UMBRAL_L = 0.13
     UMBRAL_C = 0.16
 
-    def __init__(self, receta: dict, modelo: str):
+    def __init__(self, receta: dict, modelo: str, ia=None):
         self.receta = receta
         self.nombre_modelo = modelo
         self.m = receta["modelos"][modelo]
+        #: detector entrenado (gf_ia.DetectorIA); None = el de la receta, si trae
+        self.ia = ia
 
     # ── 1. ubicar y enderezar ────────────────────────────────────────────
     @staticmethod
@@ -449,6 +452,11 @@ class InspectorGF:
             excluir |= libre
         hall += self._superficie(f, E, Zb, metal, huecos & ~excluir, extra_oscuro & ~excluir,
                                  runs, yb, yt, s, zona_de, excluir)
+        ia = self.ia if self.ia is not None else GIA.detector_de(self.receta)
+        if ia is not None:
+            dets = ia.detectar(img, s, luz=self.receta.get("luz_desde", "arriba_izquierda"))
+            hall += GIA.fusionar(hall, dets, E, Zb, excluir, s, self.receta, m,
+                                 lambda i: GR.area_non_bonding_mm2(m, i))
         hall += hall_k
 
         # ── 5. juzgar ───────────────────────────────────────────────────

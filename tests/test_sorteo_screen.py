@@ -180,6 +180,33 @@ try:
     check("su foto queda en revisar/", any((L2._dir() / "revisar").glob("*.jpg")))
     scr._receta["margen_revisar_pct"] = 0
 
+    print("\n[5d] Ajuste: se guardan todas y la persona juzga cada una")
+    scr._guardar_todas.set(True)
+    scr._campos["lt"].configure(state="normal")
+    scr._campos["lt"].delete(0, "end")
+    scr._campos["lt"].insert(0, "L2614")
+    scr.abrir_lote()
+    L3 = scr._lote
+    scr.usar_carpeta(fotos)
+    scr.siguiente()
+    esperar()
+    check("la limpia sale OK", scr._veredicto.cget("text") == "OK")
+    check("y aun así pide el juicio de la persona", scr._pz_revisar is not None)
+    check("su foto sin dibujos queda en fotos/", (L3._dir() / "fotos" / "0001.jpg").exists())
+    scr.resolver(False)
+    check("la persona dice NG y vale eso", L3.piezas[0].resultado == "NG"
+          and L3.piezas[0].maquina == "OK")
+    cmp_ = L3.comparacion()
+    check("el lote compara máquina y persona", cmp_["juzgadas"] == 1
+          and cmp_["maquina_ok_persona_ng"] == 1, str(cmp_))
+    scr._guardar_todas.set(False)
+    from eyve.ui.screens.sorteo_screen import SorteoScreen
+    plano = np.full((200, 300, 3), 128, np.uint8)
+    rayado = plano.copy()
+    rayado[::4] = 255
+    check("la nitidez sube con el detalle",
+          SorteoScreen.nitidez(rayado) > 10 * (SorteoScreen.nitidez(plano) + 1))
+
     print("\n[5c] La receta dice qué hace con la duda")
     from eyve.ui.screens.sorteo_screen import _texto_duda
     check("sin margen no dice nada", _texto_duda({}) == "")

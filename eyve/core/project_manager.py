@@ -56,6 +56,10 @@ class Project:
     #: en una linea se trabaja la misma pieza durante horas y volver a
     #: elegirla en cada arranque es trabajo para nada.
     last_job: str = ""
+    #: argumentos extra de entrenamiento de Ultralytics para este proyecto
+    #: (p. ej. {"fliplr": 0.0} cuando la luz viene de un lado y en espejo un
+    #: defecto se ve como otro).  Solo las claves de TRAIN_ARGS_OK.
+    train_args: dict = field(default_factory=dict)
     created_at: str = field(default_factory=lambda: datetime.now().isoformat())
     last_modified: str = field(default_factory=lambda: datetime.now().isoformat())
 
@@ -84,6 +88,7 @@ class Project:
             "last_job": self.last_job,
             "camera_source": self.camera_source,
             "active_model": self.active_model,
+            **({"train_args": dict(self.train_args)} if self.train_args else {}),
             "created_at": self.created_at,
             "last_modified": datetime.now().isoformat(),
         }
@@ -219,6 +224,7 @@ def load_project(root: Path) -> Project:
         camera_source=pd.get("camera_source", 0),
         classes=classes,
         active_model=active_model,
+        train_args=dict(pd.get("train_args") or {}),
         created_at=pd.get("created_at", ""),
         last_modified=pd.get("last_modified", ""),
     )

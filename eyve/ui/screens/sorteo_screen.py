@@ -16,7 +16,14 @@ La pantalla hace el sorteo tal como se hace en una recepción:
 Fuentes de imágenes:
   - **Simulada**: tablillas sintéticas con defectos sembrados (la verdad se
     ve junto al resultado, para que se vea cuándo acierta y cuándo no);
-  - **Carpeta**: fotos reales o guardadas, en orden de nombre.
+  - **Carpeta**: fotos reales o guardadas, en orden de nombre;
+  - **Cámara**: la tablilla bajo la cámara.  Se ve en vivo (con la nitidez,
+    para enfocar) hasta que se inspecciona; la foto se toma a la resolución
+    más alta que dé la cámara (`sorteo_camara_res` en config, y la cámara
+    `sorteo_camara`).  La escala no se calibra: se mide en cada tablilla con
+    el paso de los pads; si sale más gruesa que `ESCALA_MIN_UM` se avisa.
+  - **Guardar todas las fotos**: guarda la foto sin dibujos de cada pieza
+    (para medir y reentrenar con tablillas reales), no solo las NG.
 
 La receta (modelos y criterios) se carga de un JSON.  Sin receta cargada se
 usa la de ejemplo, con valores inventados: los criterios de un cliente no
@@ -49,6 +56,8 @@ if TYPE_CHECKING:
     from eyve.ui.app import EyveApp
 
 _EXT = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
+#: con más µm por pixel que esto, la cámara está lejos para lo chico
+ESCALA_MIN_UM = 25.0
 #: pausa entre piezas en automático (s)
 _PAUSA_AUTO = 1.2
 
@@ -90,6 +99,15 @@ class SorteoScreen(ctk.CTkFrame):
         self._photo = None
         self._lupas: list = []
         self._visible = False
+        # cámara: el hilo deja aquí el último cuadro; la pantalla lo pinta
+        # en vivo mientras `_vivo` (hasta que se inspecciona)
+        self._cap = None
+        self._cuadro: Optional[np.ndarray] = None
+        self._cam_hilo: Optional[threading.Thread] = None
+        self._cam_corre = False
+        self._vivo = False
+        self._t_vivo = 0.0
+        self._guardar_todas = ctk.BooleanVar(value=bool(config.get("sorteo_guardar_todas", False)))
         self._build()
         self._aplicar_receta()
 
@@ -240,7 +258,8 @@ class SorteoScreen(ctk.CTkFrame):
 
         titulo(t("sorteo_fuente"))
         self._fuente_seg = ctk.CTkSegmentedButton(
-            der, values=[t("sorteo_sim"), t("sorteo_carpeta")], command=self._on_fuente)
+            der, values=[t("sorteo_sim"), t("sorteo_carpeta"), t("sorteo_camara")],
+            command=self._on_fuente)
         self._fuente_seg.set(t("sorteo_sim"))
         self._fuente_seg.grid(row=r, column=0, columnspan=2, sticky="ew", padx=14, pady=2)
         r += 1
@@ -260,6 +279,16 @@ class SorteoScreen(ctk.CTkFrame):
                                        font=T.bold(T.FONT_SM), fg_color=T.BG_INPUT,
                                        text_color=T.TEXT_PRI, command=self._on_auto)
         self._auto_btn.pack(side="left")
+        r += 1
+        self._vivo_btn = ctk.CTkButton(der, text=t("sorteo_vivo"), height=28, fg_color=T.BG_INPUT,
+                                       text_color=T.TEXT_PRI, command=self._on_vivo)
+        self._vivo_fila = r
+        r += 1
+        ctk.CTkCheckBox(der, text=t("sorteo_guardar_todas"), variable=self._guardar_todas,
+                        font=T.font(T.FONT_XS), text_color=T.TEXT_SEC,
+                        command=lambda: config.set("sorteo_guardar_todas",
+                                                   bool(self._guardar_todas.get()))).grid(
+            row=r, column=0, columnspan=2, sticky="w", padx=14, pady=(2, 2))
         r += 1
 
         titulo(t("sorteo_resultado"))
@@ -322,6 +351,7 @@ class SorteoScreen(ctk.CTkFrame):
     def on_hide(self) -> None:
         self._visible = False
         self._set_auto(False)
+        self._cerrar_camara()
 
     def on_close(self) -> None:
         self.on_hide()
@@ -386,6 +416,11 @@ class SorteoScreen(ctk.CTkFrame):
 
     # ── fuente ───────────────────────────────────────────────────────────
     def _on_fuente(self, valor: str) -> None:
+        if valor != t("sorteo_camara"):
+            self._cerrar_camara()
+        if valor == t("sorteo_camara"):
+            self.usar_camara(int(config.get("sorteo_camara", 0) or 0))
+            return
         if valor == t("sorteo_carpeta"):
             d = filedialog.askdirectory(title=t("sorteo_carpeta"))
             if not d:
@@ -406,6 +441,85 @@ class SorteoScreen(ctk.CTkFrame):
         self._fuente_lbl.configure(text=t("sorteo_carpeta_hint", n=len(self._archivos),
                                           dir=self._carpeta))
 
+    # ── cámara ───────────────────────────────────────────────────────────
+    def usar_camara(self, idx: int) -> None:
+        self._fuente = "camara"
+        self._fuente_seg.set(t("sorteo_camara"))
+        self._fuente_lbl.configure(text=t("sorteo_camara_abriendo", i=idx))
+        self._vivo_btn.grid(row=self._vivo_fila, column=0, columnspan=2, sticky="ew",
+                            padx=14, pady=(2, 2))
+        if self._cap is not None:
+            return
+
+        def abrir():
+            from eyve.ui.screens.capture_screen import _open_camera
+            cap = _open_camera(idx)
+            if cap is None or not cap.isOpened():
+                self._pendiente_cam = t("sorteo_camara_no", i=idx)
+                return
+            # la foto que se inspecciona va a la resolución más alta que dé
+            # la cámara: la pide grande y la cámara da la más cercana
+            w, h = (int(v) for v in str(config.get("sorteo_camara_res", "3840x2160")).split("x"))
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
+            self._cap = cap
+            self._cam_corre = True
+            while self._cam_corre:
+                ok, fr = cap.read()
+                if ok and fr is not None:
+                    self._cuadro = fr
+                else:
+                    time.sleep(0.05)
+            from eyve.camera.release import release_async
+            release_async(cap)
+        self._pendiente_cam = None
+        self._vivo = True
+        self._cam_hilo = threading.Thread(target=abrir, daemon=True)
+        self._cam_hilo.start()
+
+    def _cerrar_camara(self) -> None:
+        self._cam_corre = False
+        self._cap = None
+        self._cuadro = None
+        self._vivo = False
+        try:
+            self._vivo_btn.grid_remove()
+        except Exception:
+            pass
+
+    def _on_vivo(self) -> None:
+        self._vivo = True
+
+    @staticmethod
+    def nitidez(img: np.ndarray) -> float:
+        """Qué tan enfocada está la parte central (más alto = mejor foco)."""
+        g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        h, w = g.shape
+        g = g[h // 4:3 * h // 4, w // 4:3 * w // 4]
+        if max(g.shape) > 1000:
+            f = 1000 / max(g.shape)
+            g = cv2.resize(g, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+        return float(cv2.Laplacian(g, cv2.CV_32F).var())
+
+    def _pintar_vivo(self) -> None:
+        fr = self._cuadro
+        if fr is None:
+            return
+        self._ultimo_vivo = fr
+        try:
+            cw, ch = self._canvas.winfo_width(), self._canvas.winfo_height()
+            fh, fw = fr.shape[:2]
+            esc = min(cw / fw, ch / fh)
+            chico = cv2.resize(fr, (max(1, int(fw * esc)), max(1, int(fh * esc))),
+                               interpolation=cv2.INTER_AREA)
+            self._photo = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(chico, cv2.COLOR_BGR2RGB)))
+            self._canvas.delete("all")
+            self._canvas.create_image(cw // 2, ch // 2, image=self._photo, anchor="center")
+            self._fuente_lbl.configure(text=t("sorteo_camara_vivo", w=fw, h=fh,
+                                              n=self.nitidez(fr)))
+        except Exception:
+            pass
+
     # ── inspeccionar ─────────────────────────────────────────────────────
     def _on_siguiente(self) -> None:
         self.siguiente()
@@ -418,6 +532,14 @@ class SorteoScreen(ctk.CTkFrame):
                 and self._lote.inspeccionadas >= self._lote.cantidad:
             self.cerrar_lote()
             return False
+        cuadro = None
+        if self._fuente == "camara":
+            if self._cuadro is None:
+                self._motivo_lbl.configure(text=t("sorteo_camara_sin"), text_color=T.WARN)
+                self._set_auto(False)
+                return False
+            cuadro = self._cuadro.copy()
+            self._vivo = False
         if self._fuente == "carpeta":
             if self._i_archivo >= len(self._archivos):
                 self._motivo_lbl.configure(text=t("sorteo_carpeta_fin"), text_color=T.WARN)
@@ -433,7 +555,9 @@ class SorteoScreen(ctk.CTkFrame):
 
         def trabajo():
             try:
-                if path is None:
+                if cuadro is not None:
+                    esc, img, nombre = None, cuadro, ""
+                elif path is None:
                     esc = GD.pieza_al_azar(receta, modelo, rng)
                     img, nombre = esc.img, ""
                 else:
@@ -444,6 +568,7 @@ class SorteoScreen(ctk.CTkFrame):
                     if img is None:
                         raise ValueError(f"no se pudo leer {path.name}")
                 res = insp.inspeccionar(img)
+                res.original = img
                 anot = dibujar(res)
                 self._pendiente = ("ok", res, esc, nombre, anot)
             except Exception as e:                  # se muestra, no revienta
@@ -454,6 +579,13 @@ class SorteoScreen(ctk.CTkFrame):
     def _poll(self) -> None:
         if not self._visible or not self.winfo_exists():
             return
+        if getattr(self, "_pendiente_cam", None):
+            self._fuente_lbl.configure(text=self._pendiente_cam)
+            self._pendiente_cam = None
+            self._cerrar_camara()
+        if self._vivo and self._fuente == "camara" and time.time() - self._t_vivo > 0.12:
+            self._t_vivo = time.time()
+            self._pintar_vivo()
         if self._pendiente is not None:
             p, self._pendiente = self._pendiente, None
             self._ocupado = False
@@ -493,11 +625,18 @@ class SorteoScreen(ctk.CTkFrame):
                 d.mkdir(exist_ok=True)
                 imagen_guardada = str(d / f"{n:04d}.jpg")
                 cv2.imencode(".jpg", anot)[1].tofile(imagen_guardada)
+            if self._guardar_todas.get() and getattr(res, "original", None) is not None:
+                d = self._lote._dir() / "fotos"
+                d.mkdir(exist_ok=True)
+                foto = d / f"{self._lote.inspeccionadas + 1:04d}.jpg"
+                cv2.imencode(".jpg", res.original, [cv2.IMWRITE_JPEG_QUALITY, 97])[1].tofile(str(foto))
+                imagen_guardada = imagen_guardada or str(foto)
             pz = self._lote.registrar(res.ok, res.hallazgos,
                                       imagen=nombre or imagen_guardada, revisar=res.revisar)
             self._pos_lbl.configure(text=t("sorteo_pos", n=pz.n, b=pz.bolsa, a=pz.arreglo,
                                            p=pz.posicion))
-            self._mostrar_revision(pz if res.revisar else None)
+            # al ajustar (se guardan todas) la persona juzga cada pieza
+            self._mostrar_revision(pz if res.revisar or self._guardar_todas.get() else None)
         else:
             self._pos_lbl.configure(text=t("sorteo_sin_registro") + (f"  ·  {nombre}" if nombre else ""))
             self._mostrar_revision(None)
@@ -543,9 +682,13 @@ class SorteoScreen(ctk.CTkFrame):
         if res.px_por_mm:
             k = res.geom.get("kapton", {})
             tras = k.get("traslape_mm")
-            self._escala_lbl.configure(text=t(
-                "sorteo_escala", s=res.px_por_mm, um=1000 / res.px_por_mm, ms=res.ms,
-                tras=f"{tras:.2f}" if tras is not None else "—"))
+            um = 1000 / res.px_por_mm
+            txt = t("sorteo_escala", s=res.px_por_mm, um=um, ms=res.ms,
+                    tras=f"{tras:.2f}" if tras is not None else "—")
+            lejos = um > ESCALA_MIN_UM * 1.04
+            if lejos:
+                txt += "\n" + t("sorteo_escala_lejos", um=um, max=ESCALA_MIN_UM)
+            self._escala_lbl.configure(text=txt, text_color=T.WARN if lejos else T.TEXT_DIM)
         self._repintar()
         self._pintar_lupas(res)
         self._refrescar_conteo()
@@ -561,11 +704,11 @@ class SorteoScreen(ctk.CTkFrame):
             self._rev_ng_btn.pack(side="left", expand=True, fill="x")
 
     def resolver(self, ok: bool) -> None:
-        """La persona revisó la pieza en REVISAR que está en pantalla."""
+        """La persona revisó la pieza que está en pantalla (en REVISAR, o al ajustar)."""
         pz = self._pz_revisar
         if pz is None or self._lote is None:
             return
-        self._lote.resolver(pz.n, ok)
+        self._lote.corregir(pz.n, ok)
         self._veredicto.configure(text="OK" if ok else "NG",
                                   text_color=T.COLOR_OK if ok else T.COLOR_NOK)
         self._motivo_lbl.configure(text=t("sorteo_revisada", n=pz.n, r=pz.resultado),
