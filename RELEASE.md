@@ -530,6 +530,31 @@ Checklist de esta versión:
       una 2.1.8 y a una 2.1.6, no a una 2.1.9.
 - [ ] Prueba con cámara: GDL.
 
+## 15. Versión 2.1.10 — Sorteo de golden finger (16-dic-2026)
+
+Pantalla **Sorteo** nueva (rama `claude/demo-meyco-golden-finger-648c17`,
+commits `949ab6e` → `a699ee3`): inspección de golden finger con cinta
+Kapton por zona y en mm, lote con posición en el empaque, REVISAR junto al
+límite, detector entrenado opcional, fuente Cámara y ajuste con tablillas
+reales.  Notas: `Release/notas_2.1.10.md`.
+
+Motivo: el ajuste con tablillas reales se hace en otra PC (cámara y luz de
+quien sortea); para eso tiene que poder instalar o actualizar.
+
+**Confidencialidad:** los criterios y la geometría de un cliente NO van en
+el repo; el repo trae solo la receta de ejemplo con valores inventados.  La
+receta del cliente, el modelo entrenado con su geometría y su material
+viven fuera del repo y se mandan aparte.
+
+Checklist de esta versión:
+
+- [x] `eyve/__init__.py` → `__version__ = "2.1.10"`; `$Version = "2.1.10"`
+      (`is_newer` compara números: 2.1.10 > 2.1.9).
+- [x] Revisión del diff contra `origin/main`: sin nombre de cliente, sin
+      referencias a su norma, sin archivos que no sean código o docs.
+- [x] Probado en la app: Sorteo con la receta y el modelo entrenado, piezas
+      de una carpeta, IA corriendo en CPU (~0.65 s por tablilla), lote y
+      pantalla revisados en la captura.
 ## Lo que NO hay que hacer
 
 - No poner el ZIP en Mega ni en el bucket público: un enlace suelto no tiene versión ni checksum y hay que reemplazarlo a mano cada vez.
