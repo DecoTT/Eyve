@@ -91,6 +91,8 @@ RECETA_EJEMPLO: dict[str, Any] = {
     "nota": "Receta de muestra para probar Eyve. Los criterios de un cliente "
             "se cargan desde su propio archivo.",
     "px_por_mm_nominal": 40.0,
+    #: piezas con algo a ±este % de su límite van a REVISAR (0 = apagado)
+    "margen_revisar_pct": 0,
     "modelos": {"Ejemplo A": _MODELO_EJEMPLO_A, "Ejemplo B": _MODELO_EJEMPLO_B},
     "reglas": {
         "rayon":            {"bonding": {"ancho_max_mm": 0.1, "exposicion": False},
@@ -129,7 +131,8 @@ def cargar_receta(path: str | Path) -> dict:
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     base = receta_ejemplo()
-    for k in ("nombre", "nota", "px_por_mm_nominal", "refs", "fuera_de_alcance"):
+    for k in ("nombre", "nota", "px_por_mm_nominal", "refs", "fuera_de_alcance",
+              "margen_revisar_pct", "luz_desde"):
         if k in data:
             base[k] = data[k]
     if "modelos" in data:
@@ -247,6 +250,54 @@ def evaluar(h: dict, receta: dict) -> tuple[bool, str]:
         return ok, f"{nombre}{med_txt} en {zt} {'<=' if ok else '>'} {lim:.2f} mm{ref}"
 
     return False, f"{nombre} en {zt}: regla sin límite {r!r}"
+
+
+def medida_y_limite(h: dict, receta: dict) -> Optional[tuple[float, float]]:
+    """
+    La medida del hallazgo y el límite numérico que la decide, si la regla
+    tiene uno (las de "no"/"si" no lo tienen: ahí no hay "cerca del límite").
+    """
+    tipo = h["tipo"]
+    if tipo == "kapton_traslape":
+        return float(h["traslape_mm"]), float(receta["kapton"].get("traslape_min_mm", 1.5))
+    if tipo == "kapton_borde":
+        return float(h["sobresale_mm"]), float(receta["kapton"].get("sobresale_borde_max_mm", 0.0))
+    if tipo.startswith("kapton_") or tipo == "no_ubicada":
+        return None
+    regla = receta["reglas"].get(tipo, {})
+    r = regla.get(h.get("zona", "non_bonding"), regla.get("todas", "no"))
+    if not isinstance(r, dict):
+        return None
+    if "max_pct_lado" in r:
+        return max(float(h.get("pct_lado", 0)), float(h.get("pct_prof", 0))), float(r["max_pct_lado"])
+    if tipo == "rayon":
+        if h.get("expuesto"):
+            if "exposicion_max_pct_area" in r:
+                return float(h.get("pct_area", 0)), float(r["exposicion_max_pct_area"])
+            return None                            # expuesto donde no se permite
+        if "ancho_max_mm" in r:
+            return float(h.get("ancho_mm", 0)), float(r["ancho_max_mm"])
+        return None
+    if "max_mm" in r:
+        med = medida_principal(h)
+        return (med if med is not None else 0.0), float(r["max_mm"])
+    return None
+
+
+def dudoso(h: dict, receta: dict, margen_pct: Optional[float] = None) -> bool:
+    """
+    ¿La medida cae a ±margen % de su límite?  Ahí un pixel de error cambia el
+    veredicto: la pieza va a REVISAR (la ve una persona) en vez de decidirse.
+    `margen_revisar_pct` de la receta; 0 lo apaga.
+    """
+    m = receta.get("margen_revisar_pct", 0) if margen_pct is None else margen_pct
+    if not m:
+        return False
+    ml = medida_y_limite(h, receta)
+    if ml is None or ml[1] <= 0:
+        return False
+    v, lim = ml
+    return abs(v - lim) <= float(m) / 100.0 * lim
 
 
 # ── geometría de un modelo ───────────────────────────────────────────────────

@@ -53,6 +53,11 @@ _EXT = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
 _PAUSA_AUTO = 1.2
 
 
+
+def _orden(h: dict) -> int:
+    """NG seguros primero, luego lo dudoso, luego lo tolerado."""
+    return 1 if h.get("dudoso") else (0 if not h["ok"] else 2)
+
 class SorteoScreen(ctk.CTkFrame):
     def __init__(self, master, app: "EyveApp", **kwargs):
         super().__init__(master, fg_color=T.BG_DARK, **kwargs)
@@ -261,6 +266,17 @@ class SorteoScreen(ctk.CTkFrame):
                                         wraplength=330)
         self._motivo_lbl.grid(row=r, column=0, columnspan=2, sticky="ew", padx=14, pady=(2, 4))
         r += 1
+        # una pieza en REVISAR la ve una persona y aquí deja lo que decidió
+        self._rev_frame = ctk.CTkFrame(der, fg_color="transparent")
+        self._rev_frame.grid(row=r, column=0, columnspan=2, sticky="ew", padx=14, pady=(0, 4))
+        self._rev_ok_btn = ctk.CTkButton(self._rev_frame, text=t("sorteo_revisada_ok"),
+                                         height=30, fg_color=T.COLOR_OK, text_color="#000",
+                                         command=lambda: self.resolver(True))
+        self._rev_ng_btn = ctk.CTkButton(self._rev_frame, text=t("sorteo_revisada_ng"),
+                                         height=30, fg_color=T.COLOR_NOK, text_color="#000",
+                                         command=lambda: self.resolver(False))
+        self._pz_revisar = None
+        r += 1
 
         titulo(t("sorteo_conteo"))
         self._conteo_lbl = ctk.CTkLabel(der, text="", font=T.bold(T.FONT_MD),
@@ -344,7 +360,8 @@ class SorteoScreen(ctk.CTkFrame):
         self._lote_btn.configure(text=t("sorteo_abrir"), fg_color=T.ACCENT2)
         self._lote_lbl.configure(
             text=t("sorteo_lote_cerrado", ok=self._lote.ok_count, ng=self._lote.ng_count,
-                   dir=d), text_color=T.ACCENT)
+                   rev=self._lote.revisar_count, dir=d), text_color=T.ACCENT)
+        self._mostrar_revision(None)
         self._refrescar_conteo()
         return d
 
@@ -461,30 +478,37 @@ class SorteoScreen(ctk.CTkFrame):
         if self._lote is not None and not self._lote.cerrado:
             if not res.ok:
                 n = self._lote.inspeccionadas + 1
-                d = self._lote._dir() / "ng"
+                d = self._lote._dir() / ("revisar" if res.revisar else "ng")
                 d.mkdir(exist_ok=True)
                 imagen_guardada = str(d / f"{n:04d}.jpg")
                 cv2.imencode(".jpg", anot)[1].tofile(imagen_guardada)
             pz = self._lote.registrar(res.ok, res.hallazgos,
-                                      imagen=nombre or imagen_guardada)
+                                      imagen=nombre or imagen_guardada, revisar=res.revisar)
             self._pos_lbl.configure(text=t("sorteo_pos", n=pz.n, b=pz.bolsa, a=pz.arreglo,
                                            p=pz.posicion))
+            self._mostrar_revision(pz if res.revisar else None)
         else:
             self._pos_lbl.configure(text=t("sorteo_sin_registro") + (f"  ·  {nombre}" if nombre else ""))
-        self._veredicto.configure(text="OK" if res.ok else "NG",
-                                  text_color=T.COLOR_OK if res.ok else T.COLOR_NOK)
+            self._mostrar_revision(None)
+        ver = res.veredicto
+        self._veredicto.configure(text=ver, text_color={"OK": T.COLOR_OK, "NG": T.COLOR_NOK}
+                                  .get(ver, T.WARN))
         if res.ok:
             tol = len(res.hallazgos)
             self._motivo_lbl.configure(
                 text=t("sorteo_ok_tol", n=tol) if tol else t("sorteo_ok_limpia"),
                 text_color=T.TEXT_SEC)
+        elif res.revisar:
+            self._motivo_lbl.configure(
+                text=t("sorteo_revisar_motivo") + "\n" + "\n".join(h["motivo"] for h in res.dudosos),
+                text_color=T.WARN)
         else:
             self._motivo_lbl.configure(text="\n".join(h["motivo"] for h in res.ng),
                                        text_color=T.COLOR_NOK)
         # hallazgos, de los que rechazan a los tolerados
         lineas = []
-        for h in sorted(res.hallazgos, key=lambda h: h["ok"]):
-            marca = "✔" if h["ok"] else "✘"
+        for h in sorted(res.hallazgos, key=_orden):
+            marca = "?" if h.get("dudoso") else ("✔" if h["ok"] else "✘")
             pad = f"pad {h['pad']} · " if h.get("pad") is not None else ""
             nota = f"  ({h['nota']})" if h.get("nota") else ""
             lineas.append(f"{marca} {pad}{h['motivo']}{nota}")
@@ -495,14 +519,14 @@ class SorteoScreen(ctk.CTkFrame):
         # la verdad, si es sintética
         if esc is not None:
             self._coinciden[1] += 1
-            igual = esc.ok == res.ok
+            igual = res.veredicto == ("OK" if esc.ok else "NG")
             self._coinciden[0] += igual
             sembr = "\n".join(("✘ " if not d["ok"] else "✔ ") + d["motivo"] for d in esc.verdad) \
                 or t("sorteo_sin_sembrado")
             self._verdad_lbl.configure(
                 text=t("sorteo_verdad", v="OK" if esc.ok else "NG", sembr=sembr,
                        a=self._coinciden[0], n=self._coinciden[1]),
-                text_color=T.TEXT_SEC if igual else T.WARN)
+                text_color=T.TEXT_SEC if igual or res.revisar else T.WARN)
         else:
             self._verdad_lbl.configure(text="")
         if res.px_por_mm:
@@ -515,6 +539,29 @@ class SorteoScreen(ctk.CTkFrame):
         self._pintar_lupas(res)
         self._refrescar_conteo()
 
+    # ── revisión de una persona ──────────────────────────────────────────
+    def _mostrar_revision(self, pz) -> None:
+        self._pz_revisar = pz
+        if pz is None:
+            self._rev_ok_btn.pack_forget()
+            self._rev_ng_btn.pack_forget()
+        else:
+            self._rev_ok_btn.pack(side="left", expand=True, fill="x", padx=(0, 4))
+            self._rev_ng_btn.pack(side="left", expand=True, fill="x")
+
+    def resolver(self, ok: bool) -> None:
+        """La persona revisó la pieza en REVISAR que está en pantalla."""
+        pz = self._pz_revisar
+        if pz is None or self._lote is None:
+            return
+        self._lote.resolver(pz.n, ok)
+        self._veredicto.configure(text="OK" if ok else "NG",
+                                  text_color=T.COLOR_OK if ok else T.COLOR_NOK)
+        self._motivo_lbl.configure(text=t("sorteo_revisada", n=pz.n, r=pz.resultado),
+                                   text_color=T.TEXT_SEC)
+        self._mostrar_revision(None)
+        self._refrescar_conteo()
+
     def _refrescar_conteo(self) -> None:
         L = self._lote
         if L is None:
@@ -522,7 +569,7 @@ class SorteoScreen(ctk.CTkFrame):
             self._ngdef_lbl.configure(text="")
             return
         self._conteo_lbl.configure(text=t("sorteo_cuenta", n=L.inspeccionadas, tot=L.cantidad,
-                                          ok=L.ok_count, ng=L.ng_count))
+                                          ok=L.ok_count, ng=L.ng_count, rev=L.revisar_count))
         ng = L.ng_por_defecto()
         self._ngdef_lbl.configure(text="\n".join(f"{GR.DEFECTOS.get(k, k)}: {v}"
                                                  for k, v in ng.most_common()))
@@ -547,7 +594,7 @@ class SorteoScreen(ctk.CTkFrame):
 
     def _pintar_lupas(self, res) -> None:
         self._lupas = []
-        orden = sorted([h for h in res.hallazgos if "bbox" in h], key=lambda h: h["ok"])[:3]
+        orden = sorted([h for h in res.hallazgos if "bbox" in h], key=_orden)[:3]
         for k, c in enumerate(self._lupa_cv):
             c.delete("all")
             if k >= len(orden):
@@ -559,7 +606,7 @@ class SorteoScreen(ctk.CTkFrame):
             ph = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(rec, cv2.COLOR_BGR2RGB)))
             self._lupas.append(ph)
             c.create_image(85, 85, image=ph, anchor="center")
-            col = T.COLOR_NOK if not h["ok"] else T.WARN
+            col = T.WARN if h.get("dudoso") else (T.COLOR_NOK if not h["ok"] else T.TEXT_SEC)
             c.create_rectangle(1, 1, 169, 169, outline=col, width=2)
             c.create_text(6, 6, text=GR.DEFECTOS.get(h["tipo"], h["tipo"]).split(" (")[0],
                           anchor="nw", fill=col, font=("Segoe UI", 9, "bold"))

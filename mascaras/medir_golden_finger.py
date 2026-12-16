@@ -36,7 +36,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from eyve.modules import gf_receta as GR                    # noqa: E402
-from eyve.modules.golden_finger import InspectorGF, dibujar  # noqa: E402
+from eyve.modules.golden_finger import InspectorGF, dibujar, veredicto_de  # noqa: E402
 from eyve.demo import golden_finger as G                    # noqa: E402
 
 SEMILLA = {"dev": 0, "holdout": 900000, "holdout2": 950000}
@@ -100,8 +100,16 @@ def casar(verdad: list, hallados: list, s: float) -> list:
     return out
 
 
+def tres_vias(hallazgos: list, receta: dict, margen: float) -> str:
+    """OK / REVISAR / NG de una pieza con ese margen (sin volver a inspeccionar)."""
+    hs = [dict(h, dudoso=GR.dudoso(h, receta, margen)) for h in hallazgos]
+    ok, rev = veredicto_de(hs)
+    return "OK" if ok else ("REVISAR" if rev else "NG")
+
+
 def correr(receta: dict, conjunto: str, n: int, guardar: Path | None = None,
-           modelos: list[str] | None = None) -> dict:
+           modelos: list[str] | None = None, px_por_mm: float | None = None,
+           margenes: tuple = (0, 10, 15)) -> dict:
     modelos = modelos or list(receta["modelos"])
     insp = {mn: InspectorGF(receta, mn) for mn in modelos}
     base = SEMILLA[conjunto]
@@ -111,12 +119,17 @@ def correr(receta: dict, conjunto: str, n: int, guardar: Path | None = None,
     confusion = Counter()
     malas = []
     t_ms = []
+    tres = {m: Counter() for m in margenes}
     for k in range(n):
         rng = np.random.default_rng(base + k)
         mn = modelos[k % len(modelos)]
-        esc = G.pieza_al_azar(receta, mn, rng)
+        esc = G.pieza_al_azar(receta, mn, rng, px_por_mm=px_por_mm)
         res = insp[mn].inspeccionar(esc.img)
         t_ms.append(res.ms)
+        # las cifras de siempre: sin margen (lo que diga la receta va aparte)
+        res.ok = all(h["ok"] for h in res.hallazgos)
+        for m in margenes:
+            tres[m][("OK" if esc.ok else "NG", tres_vias(res.hallazgos, receta, m))] += 1
         borde = any(cerca_del_limite(d, receta) for d in esc.verdad)
         clave = "cerca_limite" if borde else "claras"
         piezas[f"{clave}_n"] += 1
@@ -182,6 +195,9 @@ def correr(receta: dict, conjunto: str, n: int, guardar: Path | None = None,
         "por_tipo": tipos,
         "confusion": {f"{a} -> {b}": v for (a, b), v in sorted(confusion.items())},
         "ms_mediana": float(np.median(t_ms)) if t_ms else 0,
+        "px_por_mm": px_por_mm or receta.get("px_por_mm_nominal", 40.0),
+        "revisar": {str(m): {f"{v}->{e}": c for (v, e), c in sorted(cn.items())}
+                    for m, cn in tres.items()},
         "malas": malas,
     }
 
@@ -189,7 +205,7 @@ def correr(receta: dict, conjunto: str, n: int, guardar: Path | None = None,
 def imprimir(r: dict) -> None:
     p = r["piezas"]
     print(f"\nReceta: {r['receta']}  conjunto: {r['conjunto']}  piezas: {r['n']}  "
-          f"({r['ms_mediana']:.0f} ms/pieza)")
+          f"{1000 / r['px_por_mm']:.0f} µm/px  ({r['ms_mediana']:.0f} ms/pieza)")
     print(f"  verdad: {p.get('ok_verdad', 0)} OK, {p.get('ng_verdad', 0)} NG")
     print(f"  exactitud {100 * r['exactitud']:.1f} %   falsos rechazos "
           f"{p.get('falso_rechazo', 0)} ({100 * r['tasa_falso_rechazo']:.1f} % de las OK)   "
@@ -208,6 +224,18 @@ def imprimir(r: dict) -> None:
               f"{c.get('veredicto_igual', 0):5d} {c.get('ng_no_visto', 0):9d} "
               f"{c.get('falsos_hallazgos', 0):6d}({c.get('falsos_hallazgos_ng', 0)})  "
               f"{c.get('error_medida_mm_mediana', float('nan')):.3f}")
+    print("\n  con REVISAR (margen alrededor del límite):")
+    print(f"  {'margen':>7s}  {'OK→OK':>6s} {'OK→REV':>6s} {'OK→NG':>6s}   "
+          f"{'NG→NG':>6s} {'NG→REV':>6s} {'NG→OK':>6s}   a revisar  falsos rech.  escapes")
+    p = r["piezas"]
+    nok, nng = max(1, p.get("ok_verdad", 0)), max(1, p.get("ng_verdad", 0))
+    for m, c in r["revisar"].items():
+        g = lambda k: c.get(k, 0)                                   # noqa: E731
+        rev = g("OK->REVISAR") + g("NG->REVISAR")
+        print(f"  {m + ' %':>7s}  {g('OK->OK'):6d} {g('OK->REVISAR'):6d} {g('OK->NG'):6d}   "
+              f"{g('NG->NG'):6d} {g('NG->REVISAR'):6d} {g('NG->OK'):6d}   "
+              f"{100 * rev / max(1, r['n']):6.1f} %   {100 * g('OK->NG') / nok:6.1f} %   "
+              f"{100 * g('NG->OK') / nng:6.1f} %")
 
 
 def main() -> int:
@@ -217,10 +245,14 @@ def main() -> int:
     ap.add_argument("--n", type=int, default=200)
     ap.add_argument("--guardar-malas")
     ap.add_argument("--json")
+    ap.add_argument("--px-mm", type=float, help="resolución de la escena (40 = 25 µm/px)")
+    ap.add_argument("--margenes", default="0,10,15",
+                    help="márgenes de REVISAR a comparar, en %% del límite")
     a = ap.parse_args()
     receta = GR.cargar_receta(a.receta) if a.receta else GR.receta_ejemplo()
     t0 = time.time()
-    r = correr(receta, a.set, a.n, Path(a.guardar_malas) if a.guardar_malas else None)
+    r = correr(receta, a.set, a.n, Path(a.guardar_malas) if a.guardar_malas else None,
+               px_por_mm=a.px_mm, margenes=tuple(float(x) for x in a.margenes.split(",")))
     imprimir(r)
     print(f"\n  {time.time() - t0:.0f} s")
     if a.json:

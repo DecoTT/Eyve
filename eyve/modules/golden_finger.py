@@ -53,6 +53,26 @@ import numpy as np
 from eyve.modules import gf_receta as GR
 
 
+#: la escala con la que se afinaron los umbrales en pixeles (25 µm/px); a
+#: otra escala se multiplican por k = px_por_mm / ESCALA_REF
+ESCALA_REF = 40.0
+
+
+def _kpx(v: float, k: float) -> int:
+    """Tamaño de un kernel de `v` px a escala de referencia, a esta escala."""
+    return max(1, int(round(v * k)))
+
+
+def veredicto_de(hallazgos: list) -> tuple[bool, bool]:
+    """
+    (ok, revisar) de una pieza: NG si algo no pasa y no está en duda;
+    si no, REVISAR si algo está en duda (pase o no); si no, OK.
+    """
+    ng_seguro = any(not h["ok"] and not h.get("dudoso") for h in hallazgos)
+    revisar = not ng_seguro and any(h.get("dudoso") for h in hallazgos)
+    return (not ng_seguro and not revisar), revisar
+
+
 @dataclass
 class Resultado:
     ok: bool
@@ -66,15 +86,28 @@ class Resultado:
     M: Optional[np.ndarray] = None
     geom: dict = field(default_factory=dict)
     ms: float = 0.0
+    #: ni OK ni NG seguro: algo cae a ±margen de su límite (ver
+    #: `gf_receta.dudoso`); la decide una persona.  `ok` es False.
+    revisar: bool = False
+
+    @property
+    def veredicto(self) -> str:
+        return "OK" if self.ok else ("REVISAR" if self.revisar else "NG")
 
     @property
     def ng(self) -> list:
-        return [h for h in self.hallazgos if not h["ok"]]
+        return [h for h in self.hallazgos if not h["ok"] and not h.get("dudoso")]
+
+    @property
+    def dudosos(self) -> list:
+        return [h for h in self.hallazgos if h.get("dudoso")]
 
     def resumen(self) -> str:
         if self.ok:
             tol = len(self.hallazgos)
             return "OK" + (f" ({tol} tolerado{'s' if tol != 1 else ''})" if tol else "")
+        if self.revisar:
+            return "REVISAR: " + "; ".join(h["motivo"] for h in self.dudosos)
         return "NG: " + "; ".join(h["motivo"] for h in self.ng)
 
 
@@ -296,12 +329,15 @@ class InspectorGF:
                     cv2.floodFill(relleno, ff, (x, y), 2)
         huecos = relleno == 1
 
-        f = cv2.GaussianBlur(img.astype(np.float32), (0, 0), 1.0)
+        k = s / ESCALA_REF
+        self._k = k
+        f = cv2.GaussianBlur(img.astype(np.float32), (0, 0), 1.0 * k)
         B, G, R = f[..., 0], f[..., 1], f[..., 2]
 
         # ── 4a. nick: lo que le falta a la orilla, fila por fila ────────
         # cobertura 0..1 de oro por pixel (por el rojo: máscara -> 0, oro -> 1)
-        interior = cv2.erode(Eb.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        k5 = np.ones((_kpx(5, k), _kpx(5, k)), np.uint8)
+        interior = cv2.erode(Eb.astype(np.uint8), k5) > 0
         hueco_entre = (~metal) & (filas_i > yt.max() + 0.2 * s) & (filas_i < y_base - 0.2 * s)
         r_mask = float(np.median(R[hueco_entre])) if hueco_entre.any() else 60.0
         g_mask = float(np.median(G[hueco_entre])) if hueco_entre.any() else 80.0
@@ -312,17 +348,17 @@ class InspectorGF:
             if r_oro - r_mask < 30:
                 continue
             for (ylo, yhi, x0, x1) in segs[i]:
-                ya_, yb_ = int(np.ceil(yhi)) + 3, int(np.floor(ylo)) - 3
-                if yb_ - ya_ < 6:
+                ya_, yb_ = int(np.ceil(yhi)) + _kpx(3, k), int(np.floor(ylo)) - _kpx(3, k)
+                if yb_ - ya_ < 6 * k:
                     continue
                 medio = (x0 + x1) / 2
                 for lado in ("izq", "der"):
                     if lado == "izq":
                         cs = np.arange(int(np.floor(x0)) - 1, int(medio))
-                        borde = int(round(x0 + 1.5))
+                        borde = int(round(x0 + 1.5 * k))
                     else:
                         cs = np.arange(int(medio), int(np.ceil(x1)) + 2)
-                        borde = int(round(x1 - 1.5))
+                        borde = int(round(x1 - 1.5 * k))
                     cs = cs[(cs >= 0) & (cs < W)]
                     bloque = R[ya_:yb_, :][:, cs]
                     cov = np.clip((bloque - r_mask) / (r_oro - r_mask), 0, 1)
@@ -332,12 +368,12 @@ class InspectorGF:
                     base = float(np.median(falta))
                     exceso = falta - base
                     orilla = np.clip((R[ya_:yb_, borde] - r_mask) / (r_oro - r_mask), 0, 1)
-                    filas_n = (exceso > 1.0) & (orilla < 0.7)
+                    filas_n = (exceso > 1.0 * k) & (orilla < 0.7)
                     for (fa, fb) in _runs(filas_n):
-                        if fb - fa < 2:
+                        if fb - fa < 2 * k:
                             continue
                         prof_px = float(exceso[fa:fb].max())
-                        if prof_px < 1.8:
+                        if prof_px < 1.8 * k:
                             continue
                         y0n, y1n = ya_ + fa, ya_ + fb
                         # ¿se ve máscara (nick) o algo oscuro (material)?
@@ -349,7 +385,7 @@ class InspectorGF:
                             continue
                         comp = np.zeros((H, W), bool)
                         comp[zona_px] = True
-                        nick_mask |= cv2.dilate(comp.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+                        nick_mask |= cv2.dilate(comp.astype(np.uint8), k5) > 0
                         largo = (y1n - y0n)
                         hall.append({"tipo": "nick", "pad": i, "zona": zona_de(comp, i),
                                      "largo_mm": largo / s, "prof_mm": prof_px / s,
@@ -360,28 +396,28 @@ class InspectorGF:
         extra_oscuro = np.zeros((H, W), bool)
 
         # ── 4b. peel off ────────────────────────────────────────────────
-        k3 = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+        k3 = cv2.getStructuringElement(cv2.MORPH_RECT, (_kpx(3, k), _kpx(3, k)))
         cerca = cv2.dilate(Eb.astype(np.uint8),
                            cv2.getStructuringElement(cv2.MORPH_RECT,
-                                                     (int(0.7 * s) | 1, 3))) > 0
+                                                     (int(0.7 * s) | 1, _kpx(3, k)))) > 0
         fuera = metal & ~(cv2.dilate(Eb.astype(np.uint8), k3) > 0) & cerca
         # el cobre de la máscara levantada se pega al pad y lo "ensancha":
         # se separa por color (más rojo que el oro), en la orilla del pad
         gr_oro = float(np.median((G / (R + 1e-3))[interior])) if interior.any() else 0.6
-        orilla_anillo = cerca & ~(cv2.erode(Eb.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
+        orilla_anillo = cerca & ~(cv2.erode(Eb.astype(np.uint8), k5) > 0)
         cobre_px = (R > r_mask + 0.45 * (float(np.median(R[interior])) - r_mask)) \
             & (G / (R + 1e-3) < 0.8 * gr_oro) & orilla_anillo
         fuera |= cobre_px
-        fuera &= (ys_idx[:, None] < yb.max() - 2) & (ys_idx[:, None] > yt.min())
+        fuera &= (ys_idx[:, None] < yb.max() - 2 * k) & (ys_idx[:, None] > yt.min())
         fuera = cv2.morphologyEx(fuera.astype(np.uint8), cv2.MORPH_OPEN,
-                                 np.ones((2, 2), np.uint8))
+                                 np.ones((_kpx(2, k), _kpx(2, k)), np.uint8))
         nc, lab, st, cen = cv2.connectedComponentsWithStats(fuera, 8)
-        for k in range(1, nc):
-            x, y, w, h, a = st[k]
-            if a < 10:
+        for kc in range(1, nc):
+            x, y, w, h, a = st[kc]
+            if a < 10 * k * k:
                 continue
-            i = int(np.argmin(np.abs(cx - cen[k][0])))
-            comp = lab == k
+            i = int(np.argmin(np.abs(cx - cen[kc][0])))
+            comp = lab == kc
             zb = (comp & (ys_idx[:, None] >= yb[i] - m["bonding_mm"] * s)).sum() >= 0.15 * a
             if i in m["largos"]:
                 zb = zb or (comp & (ys_idx[:, None] <= yb[i] - m["largo_pad_mm"] * s)).sum() >= 0.15 * a
@@ -417,16 +453,17 @@ class InspectorGF:
 
         # ── 5. juzgar ───────────────────────────────────────────────────
         Minv = cv2.invertAffineTransform(M)
-        ok = True
         for h in hall:
             h["ok"], h["motivo"] = GR.evaluar(h, self.receta)
-            ok = ok and h["ok"]
+            h["dudoso"] = GR.dudoso(h, self.receta)
             if "bbox" in h:
                 x, y, w, hh = h["bbox"]
                 p = Minv @ np.array([x + w / 2, y + hh / 2, 1.0])
                 h["cx_px"], h["cy_px"] = float(p[0]), float(p[1])
+        ok, revisar = veredicto_de(hall)
         return Resultado(ok=ok, hallazgos=hall, ubicada=True, px_por_mm=s, angulo=ang,
-                         img=img, M=M, geom=geom, ms=1000 * (time.perf_counter() - t0))
+                         img=img, M=M, geom=geom, ms=1000 * (time.perf_counter() - t0),
+                         revisar=revisar)
 
     # ── superficie ───────────────────────────────────────────────────────
     def _superficie(self, f, E, Zb, metal, huecos, extra_oscuro, runs, yb, yt, s, zona_de,
@@ -434,8 +471,9 @@ class InspectorGF:
         m = self.m
         n = m["n_pads"]
         H, W = E.shape
-        k = np.ones((3, 3), np.uint8)
-        P = cv2.erode((E > 0).astype(np.uint8), k, iterations=2) > 0
+        ks = getattr(self, "_k", 1.0)          # escala contra la de referencia
+        P = cv2.erode((E > 0).astype(np.uint8), np.ones((3, 3), np.uint8),
+                      iterations=_kpx(2, ks)) > 0
         if excluir is not None:
             P &= ~excluir
         Y = 0.114 * f[..., 0] + 0.587 * f[..., 1] + 0.299 * f[..., 2]
@@ -526,7 +564,7 @@ class InspectorGF:
         anom = ((sL > self.UMBRAL_L) | (sC > self.UMBRAL_C)) & P
         anom |= (huecos & (E > 0)) | extra_oscuro
         anom = cv2.morphologyEx(anom.astype(np.uint8), cv2.MORPH_OPEN,
-                                np.ones((2, 2), np.uint8)) > 0
+                                np.ones((_kpx(2, ks), _kpx(2, ks)), np.uint8)) > 0
         # se juntan los pedazos de una misma mancha (una mancha difusa sale
         # en varios trozos al umbralizarla) pero solo dentro del mismo pad
         grupos = np.zeros((H, W), np.int32)
@@ -550,7 +588,7 @@ class InspectorGF:
         for kk in range(1, nc):
             comp = (lab == kk) & anom
             a = int(comp.sum())
-            if a < 6:
+            if a < 6 * ks * ks:
                 continue
             ys, xs = np.nonzero(comp)
             i = int(np.bincount(E[comp]).argmax()) - 1
@@ -598,8 +636,9 @@ class InspectorGF:
                 # una franja de 1-2 px pegada a la orilla y a lo largo del pad
                 # es la orilla mal modelada, no un rayón
                 bw, bh = h["bbox"][2], h["bbox"][3]
-                toca = (cv2.dilate(comp.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & ~P & (E > 0)
-                if min(bw, bh) <= 3 and max(bw, bh) >= 4 * min(bw, bh) and toca.any() \
+                toca = (cv2.dilate(comp.astype(np.uint8),
+                                   np.ones((_kpx(5, ks), _kpx(5, ks)), np.uint8)) > 0) & ~P & (E > 0)
+                if min(bw, bh) <= 3 * ks and max(bw, bh) >= 4 * min(bw, bh) and toca.any() \
                         and lmin > 0.8:
                     continue
                 # un rayón fino se emborrona: su color se mira en sus pixeles
@@ -779,6 +818,7 @@ class InspectorGF:
 ROJO = (60, 60, 235)
 VERDE = (90, 200, 90)
 AMARILLO = (40, 200, 240)
+NARANJA = (0, 140, 255)
 CIAN = (230, 210, 60)
 
 
@@ -805,7 +845,7 @@ def dibujar(res: Resultado, zonas: bool = True) -> np.ndarray:
         if "bbox" not in h:
             continue
         x, y, w, hh = h["bbox"]
-        col = ROJO if not h["ok"] else AMARILLO
+        col = NARANJA if h.get("dudoso") else (ROJO if not h["ok"] else AMARILLO)
         pad = 6
         cv2.rectangle(img, (x - pad, y - pad), (x + w + pad, y + hh + pad), col, 2)
         etq = GR.DEFECTOS.get(h["tipo"], h["tipo"]).split(" ")[0]

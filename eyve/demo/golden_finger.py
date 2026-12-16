@@ -291,6 +291,9 @@ def generar(modelo: dict, receta: dict, defectos: list[dict],
     s0 = float(px_por_mm or receta.get("px_por_mm_nominal", 40.0))
     s = s0 * (rng.uniform(0.98, 1.02) if variar else 1.0)
     L = _Lienzo(modelo, s)
+    # la textura del oro y de la máscara es del material (mm): a 40 px/mm
+    # mide lo de siempre; el foco y el ruido de abajo son de la cámara (px)
+    k_tex = s0 / 40.0
     H, W = L.H, L.W
     shape = (H, W)
     verdad = [dict(d) for d in defectos]
@@ -298,7 +301,7 @@ def generar(modelo: dict, receta: dict, defectos: list[dict],
     # ── tablilla y mesa ──────────────────────────────────────────────────
     img = np.empty((H, W, 3), np.float32)
     mascara = MASCARA * (rng.uniform(0.9, 1.1, 3) if variar else 1)
-    tex = cv2.GaussianBlur(rng.normal(0, 1, (H, W)).astype(np.float32), (0, 0), 6)
+    tex = cv2.GaussianBlur(rng.normal(0, 1, (H, W)).astype(np.float32), (0, 0), 6 * k_tex)
     tex = tex / (tex.std() + 1e-6)
     img[:] = mascara
     img *= (1 + 0.04 * tex)[..., None]
@@ -341,9 +344,9 @@ def generar(modelo: dict, receta: dict, defectos: list[dict],
     del big
 
     oro = ORO * (rng.uniform(0.94, 1.06, 3) if variar else 1)
-    grano = cv2.GaussianBlur(rng.normal(0, 1, (H, W)).astype(np.float32), (0, 0), 1.2)
+    grano = cv2.GaussianBlur(rng.normal(0, 1, (H, W)).astype(np.float32), (0, 0), 1.2 * k_tex)
     grano = grano / (grano.std() + 1e-6)
-    cepillo = cv2.GaussianBlur(rng.normal(0, 1, (1, W)).astype(np.float32), (0, 0), 0.8)
+    cepillo = cv2.GaussianBlur(rng.normal(0, 1, (1, W)).astype(np.float32), (0, 0), 0.8 * k_tex)
     cepillo = cepillo / (cepillo.std() + 1e-6)
     sup = oro * (1 + 0.035 * grano + 0.02 * cepillo)[..., None]
     img = img * (1 - m_pads[..., None]) + sup * m_pads[..., None]
@@ -529,7 +532,9 @@ def generar(modelo: dict, receta: dict, defectos: list[dict],
 
 
 def pieza_al_azar(receta: dict, nombre_modelo: str, rng: np.random.Generator,
-                  p_limpia: float = 0.35, **kw) -> Escena:
+                  p_limpia: float = 0.35, px_por_mm: Optional[float] = None,
+                  **kw) -> Escena:
     modelo = receta["modelos"][nombre_modelo]
     defectos = sembrar_pieza(modelo, receta, rng, p_limpia=p_limpia, **kw)
-    return generar(modelo, receta, defectos, rng, nombre_modelo=nombre_modelo)
+    return generar(modelo, receta, defectos, rng, px_por_mm=px_por_mm,
+                   nombre_modelo=nombre_modelo)

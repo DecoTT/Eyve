@@ -104,7 +104,7 @@ try:
     check("6 inspeccionadas", L.inspeccionadas == 6, str(L.inspeccionadas))
     check("OK + NG = 6", L.ok_count + L.ng_count == 6)
     check("lo que se vio es lo que se registró",
-          vistos == ["OK" if p.ok else "NG" for p in L.piezas], str(vistos))
+          vistos == [p.resultado for p in L.piezas], str(vistos))
     check("la posición de la 6 es arreglo 2, posición 3",
           (L.piezas[-1].arreglo, L.piezas[-1].posicion) == (2, 3))
     check("el conteo en pantalla dice 6 de 6", "6 de 6" in scr._conteo_lbl.cget("text"),
@@ -149,6 +149,36 @@ try:
     check("y dice por qué", "Kapton" in scr._motivo_lbl.cget("text"),
           scr._motivo_lbl.cget("text"))
     check("se acaban las fotos", scr.siguiente() is False)
+
+    print("\n[5b] REVISAR: junto al límite decide una persona")
+    scr._receta["margen_revisar_pct"] = 100      # todo lo que tiene límite cae en duda
+    scr._campos["lt"].configure(state="normal")
+    scr._campos["lt"].delete(0, "end")
+    scr._campos["lt"].insert(0, "L2613")
+    scr.abrir_lote()
+    L2 = scr._lote
+    scr.usar_carpeta(fotos)
+    scr.siguiente()
+    esperar()
+    check("la limpia sigue OK", scr._veredicto.cget("text") == "OK")
+    check("y no pide revisión", scr._pz_revisar is None)
+    scr.siguiente()
+    esperar()
+    check("la de cinta corta sale REVISAR", scr._veredicto.cget("text") == "REVISAR",
+          scr._veredicto.cget("text"))
+    check("dice qué mirar", "Kapton" in scr._motivo_lbl.cget("text"))
+    check("enseña los botones de revisión", scr._pz_revisar is not None
+          and scr._rev_ok_btn.winfo_manager() == "pack")
+    check("cuenta una por revisar", L2.revisar_count == 1, str(L2.revisar_count))
+    scr.resolver(False)
+    check("la persona la marcó NG", L2.piezas[-1].resultado == "NG" and L2.ng_count == 1)
+    check("ya no queda por revisar", L2.revisar_count == 0)
+    check("los botones se van", scr._pz_revisar is None
+          and scr._rev_ok_btn.winfo_manager() == "")
+    filas = (L2._dir() / "piezas.csv").read_text("utf-8-sig")
+    check("el registro guarda la revisión", "NG (revisada)" in filas, filas[-120:])
+    check("su foto queda en revisar/", any((L2._dir() / "revisar").glob("*.jpg")))
+    scr._receta["margen_revisar_pct"] = 0
 
     print("\n[6] Textos en los dos idiomas")
     from eyve.i18n.es import STRINGS as ES

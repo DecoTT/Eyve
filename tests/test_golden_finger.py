@@ -231,6 +231,50 @@ try:
 finally:
     shutil.rmtree(tmp_g, ignore_errors=True)
 
+print("\n[10] REVISAR: junto al límite no decide la máquina")
+from eyve.modules.golden_finger import veredicto_de           # noqa: E402
+rr = GR.receta_ejemplo()                                       # dent en bonding: máx 0.2 mm
+dent = lambda d: {"tipo": "dent", "zona": "bonding", "diam_mm": d}   # noqa: E731
+check("sin margen nada es dudoso", not GR.dudoso(dent(0.19), rr))
+check("a 5 % del límite es dudoso con margen 10", GR.dudoso(dent(0.19), rr, 10))
+check("y del otro lado también", GR.dudoso(dent(0.21), rr, 10))
+check("lejos del límite no", not GR.dudoso(dent(0.10), rr, 10) and not GR.dudoso(dent(0.40), rr, 10))
+check("lo que no se permite no tiene 'cerca'",
+      not GR.dudoso({"tipo": "oxidacion", "zona": "bonding", "diam_mm": 0.3}, rr, 50))
+check("medida y límite del traslape",
+      GR.medida_y_limite({"tipo": "kapton_traslape", "traslape_mm": 1.4}, rr) == (1.4, 1.5))
+hs = lambda *xs: [dict(ok=o, dudoso=d) for o, d in xs]       # noqa: E731
+check("NG seguro gana a la duda", veredicto_de(hs((False, False), (True, True))) == (False, False))
+check("duda sin NG seguro: REVISAR", veredicto_de(hs((True, True), (True, False))) == (False, True))
+check("NG dudoso: REVISAR", veredicto_de(hs((False, True))) == (False, True))
+check("nada dudoso ni NG: OK", veredicto_de(hs((True, False))) == (True, False))
+rr["margen_revisar_pct"] = 15
+rr["modelos"] = {"Ejemplo A": rr["modelos"]["Ejemplo A"]}
+esc_r = G.generar(rr["modelos"]["Ejemplo A"], rr, [], np.random.default_rng(5))
+res_r = InspectorGF(rr, "Ejemplo A").inspeccionar(esc_r.img)
+check("una limpia sigue OK con margen", res_r.veredicto == "OK", res_r.resumen())
+tmp_r = Path(tempfile.mkdtemp())
+try:
+    Lr = LoteSorteo("PN", "L", "DC", 3, carpeta=tmp_r)
+    hd = {"tipo": "dent", "zona": "bonding", "diam_mm": 0.19, "ok": True, "dudoso": True,
+          "motivo": "Dent 0.19 mm"}
+    Lr.registrar(False, [hd], revisar=True)
+    Lr.registrar(True, [])
+    check("lote: una por revisar, una OK", (Lr.revisar_count, Lr.ok_count, Lr.ng_count) == (1, 1, 0))
+    check("lo que hay que mirar queda anotado", Lr.piezas[0].motivos == ["Dent 0.19 mm"])
+    Lr.resolver(1, True)
+    check("revisada OK cuenta como OK", (Lr.revisar_count, Lr.ok_count) == (0, 2))
+    try:
+        Lr.resolver(2, False)
+        check("no se 'revisa' una que no estaba en revisión", False)
+    except ValueError:
+        check("no se 'revisa' una que no estaba en revisión", True)
+    res_j = json.loads((Lr.cerrar() / "lote.json").read_text("utf-8"))
+    check("lote.json trae revisar y el resultado final",
+          res_j["revisar"] == 0 and res_j["piezas"][0]["resultado"] == "OK")
+finally:
+    shutil.rmtree(tmp_r, ignore_errors=True)
+
 print()
 if fails:
     print(f"FALLARON {len(fails)}:")

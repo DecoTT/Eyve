@@ -39,11 +39,22 @@ class Pieza:
     arreglo: int
     posicion: int
     ok: bool
-    defectos: list = field(default_factory=list)   # tipos de los NG
-    motivos: list = field(default_factory=list)    # la regla de cada NG
+    defectos: list = field(default_factory=list)   # tipos de los NG (o de lo dudoso)
+    motivos: list = field(default_factory=list)    # la regla de cada uno
     tolerados: list = field(default_factory=list)  # lo visto que sí pasa
     hora: str = ""
     imagen: str = ""
+    #: la máquina no decide: algo cae junto a su límite; la ve una persona
+    revisar: bool = False
+    #: lo que decidió la persona al revisarla ("OK" / "NG"; "" = pendiente)
+    decision: str = ""
+
+    @property
+    def resultado(self) -> str:
+        """OK / NG / REVISAR (pendiente); una revisada vale lo que decidió la persona."""
+        if self.revisar:
+            return self.decision or "REVISAR"
+        return "OK" if self.ok else "NG"
 
 
 @dataclass
@@ -80,29 +91,48 @@ class LoteSorteo:
         return self.posicion_de(len(self.piezas) + 1)
 
     # ── registrar ────────────────────────────────────────────────────────
-    def registrar(self, ok: bool, hallazgos: list, imagen: str = "") -> Pieza:
+    def registrar(self, ok: bool, hallazgos: list, imagen: str = "",
+                  revisar: bool = False) -> Pieza:
         if self.cerrado:
             raise RuntimeError("el lote ya está cerrado")
         n = len(self.piezas) + 1
         b, a, p = self.posicion_de(n)
-        ng = [h for h in hallazgos if not h.get("ok", True)]
-        tol = [h for h in hallazgos if h.get("ok", True)]
-        pz = Pieza(n=n, bolsa=b, arreglo=a, posicion=p, ok=ok,
-                   defectos=[h["tipo"] for h in ng],
-                   motivos=[h.get("motivo", h["tipo"]) for h in ng],
+        if revisar:
+            # lo que hay que mirar: lo dudoso; lo demás pasó
+            clave = [h for h in hallazgos if h.get("dudoso")]
+        else:
+            clave = [h for h in hallazgos if not h.get("ok", True)]
+        tol = [h for h in hallazgos if h not in clave]
+        pz = Pieza(n=n, bolsa=b, arreglo=a, posicion=p, ok=ok and not revisar,
+                   defectos=[h["tipo"] for h in clave],
+                   motivos=[h.get("motivo", h["tipo"]) for h in clave],
                    tolerados=[h.get("motivo", h["tipo"]) for h in tol],
-                   hora=time.strftime("%H:%M:%S"), imagen=imagen)
+                   hora=time.strftime("%H:%M:%S"), imagen=imagen, revisar=revisar)
         self.piezas.append(pz)
         self._anexar(pz)
         return pz
 
+    def resolver(self, n: int, ok: bool) -> Pieza:
+        """Lo que decidió la persona que revisó la pieza n (una en REVISAR)."""
+        pz = self.piezas[n - 1]
+        if not pz.revisar:
+            raise ValueError(f"la pieza {n} no estaba en revisión")
+        pz.decision = "OK" if ok else "NG"
+        self._anexar(pz, nota="revisada")
+        return pz
+
     @property
     def ok_count(self) -> int:
-        return sum(1 for p in self.piezas if p.ok)
+        return sum(1 for p in self.piezas if p.resultado == "OK")
 
     @property
     def ng_count(self) -> int:
-        return sum(1 for p in self.piezas if not p.ok)
+        return sum(1 for p in self.piezas if p.resultado == "NG")
+
+    @property
+    def revisar_count(self) -> int:
+        """Las que esperan a la persona."""
+        return sum(1 for p in self.piezas if p.resultado == "REVISAR")
 
     @property
     def inspeccionadas(self) -> int:
@@ -112,6 +142,8 @@ class LoteSorteo:
         """Piezas NG por defecto (una pieza con dos defectos cuenta en los dos)."""
         c = Counter()
         for p in self.piezas:
+            if p.resultado != "NG":
+                continue
             for t in set(p.defectos):
                 c[t] += 1
         return c
@@ -134,14 +166,15 @@ class LoteSorteo:
     _CAMPOS = ["n", "bolsa", "arreglo", "posicion", "resultado", "defectos",
                "motivos", "tolerados", "hora", "imagen"]
 
-    def _anexar(self, p: Pieza) -> None:
+    def _anexar(self, p: Pieza, nota: str = "") -> None:
         path = self.csv_piezas
         nuevo = not path.exists()
         with open(path, "a", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
             if nuevo:
                 w.writerow(self._CAMPOS)
-            w.writerow([p.n, p.bolsa, p.arreglo, p.posicion, "OK" if p.ok else "NG",
+            res = p.resultado + (f" ({nota})" if nota else "")
+            w.writerow([p.n, p.bolsa, p.arreglo, p.posicion, res,
                         "; ".join(GR.DEFECTOS.get(t, t) for t in p.defectos),
                         " | ".join(p.motivos), " | ".join(p.tolerados), p.hora, p.imagen])
 
@@ -153,7 +186,7 @@ class LoteSorteo:
             "modelo": self.modelo, "receta": self.receta,
             "empaque": f"{self.por_bolsa} por bolsa, arreglos de {self.por_arreglo}",
             "inspeccionadas": self.inspeccionadas,
-            "ok": self.ok_count, "ng": self.ng_count,
+            "ok": self.ok_count, "ng": self.ng_count, "revisar": self.revisar_count,
             "pendientes": max(0, self.cantidad - self.inspeccionadas),
             "ng_por_defecto": {GR.DEFECTOS.get(k, k): v
                                for k, v in self.ng_por_defecto().most_common()},
@@ -163,7 +196,7 @@ class LoteSorteo:
     def guardar(self) -> Path:
         d = self._dir()
         res = self.resumen()
-        res["piezas"] = [asdict(p) for p in self.piezas]
+        res["piezas"] = [dict(asdict(p), resultado=p.resultado) for p in self.piezas]
         (d / "lote.json").write_text(json.dumps(res, indent=2, ensure_ascii=False), "utf-8")
         with open(d / "resumen.csv", "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)

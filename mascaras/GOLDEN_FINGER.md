@@ -31,7 +31,9 @@ recuerda la última receta cargada (`sorteo_receta` en `~/.eyve/config.json`).
 
 1. Pads por el canal rojo; se endereza con el borde inferior de los pads.
 2. **Escala** por el paso de los pads (sobre toda la tira) contra el paso del
-   modelo: no hace falta un patrón de calibración por pieza.
+   modelo: no hace falta un patrón de calibración por pieza.  Los umbrales en
+   pixeles se afinaron a 40 px/mm (25 µm/px) y se escalan con
+   `k = px_por_mm / 40`: la misma receta sirve con una cámara más fina.
 3. Orillas de cada pad por mediana sobre todo su tramo recto (un peel off o
    un nick no la mueven); zonas por pad desde su borde inferior.
 4. Defectos:
@@ -49,6 +51,12 @@ recuerda la última receta cargada (`sorteo_receta` en `~/.eyve/config.json`).
      prueba y si sale del borde de la tablilla.
 5. Cada hallazgo se juzga con su regla; la pieza es NG si uno no pasa.  El
    motivo dice la medida, el límite y la referencia de la receta.
+6. **REVISAR** (opcional, `"margen_revisar_pct"` en la receta; 0 lo apaga):
+   un hallazgo cuya medida cae a ±margen % de su límite es *dudoso*: ahí un
+   pixel de error cambia el veredicto.  La pieza es NG si algo no pasa y no
+   está en duda; si no, REVISAR si algo está en duda; si no, OK.  En la
+   pantalla la persona la mira a 15× y la marca OK o NG; el lote cuenta las
+   pendientes y guarda la decisión (`piezas.csv`: «NG (revisada)»).
 
 ## Lo que no hace
 
@@ -72,7 +80,11 @@ python mascaras/medir_golden_finger.py --receta R.json --set holdout --n 400 --j
 ```
 
 `dev` (semillas 0..) es con lo que se ajustó; `holdout` (semillas 900000..)
-no se usó para ajustar y es el número que cuenta.  Se reportan aparte las
+no se usó para ajustar y es el número que cuenta; `holdout2` (950000..) es
+otro sin usar, para volver a medir después de corregir algo que salió en el
+primero.  `--px-mm 100` hace la escena a 10 µm/px (mismas piezas, otra
+cámara); `--margenes 0,10,15` compara márgenes de REVISAR sobre las mismas
+piezas.  Se reportan aparte las
 piezas con un defecto a ±15 % de su límite: ahí un pixel de error de medida
 cambia el veredicto.
 
