@@ -530,7 +530,7 @@ Checklist de esta versión:
       una 2.1.8 y a una 2.1.6, no a una 2.1.9.
 - [ ] Prueba con cámara: GDL.
 
-## 15. Versión 2.1.10 — Sorteo de golden finger (16-dic-2026)
+## 15. Versión 2.1.10 — PUBLICADA (16-dic-2026): Sorteo de golden finger
 
 Pantalla **Sorteo** nueva (rama `claude/demo-meyco-golden-finger-648c17`,
 commits `949ab6e` → `a699ee3`): inspección de golden finger con cinta
@@ -555,6 +555,19 @@ Checklist de esta versión:
 - [x] Probado en la app: Sorteo con la receta y el modelo entrenado, piezas
       de una carpeta, IA corriendo en CPU (~0.65 s por tablilla), lote y
       pantalla revisados en la captura.
+- [x] Suite completa en verde (16-dic), incluida `test_demo_e2e.py` con los
+      modelos de la demo textil de la 2.1.9 (mismos bytes).
+- [x] ZIP: 11.2 MB, 92 archivos, SHA-256
+      `5bbc2258fe66b0ab46edf3338ad939025e7c4596123bf7dd495ec0eeca4feb12`; sin
+      nada de la carpeta del cliente.
+- [x] Push de `main` (`078fd58`), tag `v2.1.10` y `gh release create v2.1.10
+      --latest`: <https://github.com/DecoTT/Eyve/releases/tag/v2.1.10>
+- [x] Verificado contra lo publicado: la API marca v2.1.10 como latest, sin
+      draft ni prerelease, con los dos assets; el ZIP bajado de
+      `releases/latest/download/` da el mismo SHA-256; `is_newer` la ofrece a
+      una 2.1.9 y a una 2.1.6, no a una 2.1.10.
+- [ ] Prueba en la PC de quien sortea: actualizar desde Settings y cargar la
+      receta y el modelo que se mandan aparte.
 ## Lo que NO hay que hacer
 
 - No poner el ZIP en Mega ni en el bucket público: un enlace suelto no tiene versión ni checksum y hay que reemplazarlo a mano cada vez.
