@@ -164,6 +164,45 @@ for tipo in G.TIPOS_KAPTON:
             bien += (not r.ok) and any(h["tipo"] == tipo for h in r.hallazgos)
         check(f"{nombre}: {tipo} -> NG (3 de 3)", bien == 3, f"({bien})")
 
+print("\n[6b] La cinta con la tablilla sobre la mesa (foto de cámara, con margen)")
+
+
+def en_mesa(img, s, alto_extra_mm=0.0):
+    """Como la ve una cámara: la tablilla (más alta, si se pide) sobre una
+    base oscura, con margen alrededor.  Las sintéticas cortan justo encima
+    de los pads de prueba y la orilla de arriba es máscara; en una foto real
+    ahí está la mesa."""
+    if alto_extra_mm:
+        tira = img[: max(2, int(0.2 * s))]   # máscara limpia (arriba de la cinta)
+        reps = int(alto_extra_mm * s / tira.shape[0]) + 1
+        pila = np.vstack([tira if k % 2 else tira[::-1] for k in range(reps)])
+        img = np.vstack([pila[-int(alto_extra_mm * s):], img])
+    h, w = img.shape[:2]
+    H, W = int(h * 1.6) + 40, int(w * 1.15)
+    f = np.full((H, W, 3), (24, 24, 26), np.uint8)
+    y, x = (H - h) // 2, (W - w) // 2
+    f[y:y + h, x:x + w] = img
+    return f
+
+
+for nombre in rec["modelos"]:
+    m = rec["modelos"][nombre]
+    ins = InspectorGF(rec, nombre)
+    for extra, cual in ((0.0, "la tablilla acaba en la foto"), (3.0, "tablilla más alta")):
+        bien = 0
+        for sem in range(6):
+            e = G.generar(m, rec, [], np.random.default_rng(600 + sem))
+            bien += ins.inspeccionar(en_mesa(e.img, e.px_por_mm, extra)).veredicto == "OK"
+        check(f"{nombre}, {cual}: 6 de 6 limpias salen OK", bien == 6, f"({bien})")
+    bien = 0
+    for sem in range(3):
+        rng = np.random.default_rng(300 + sem)
+        e = G.generar(m, rec, [G.sembrar(m, rec, rng, tipo="kapton_cubre_pad")], rng)
+        r = ins.inspeccionar(en_mesa(e.img, e.px_por_mm, 3.0))
+        bien += any(h["tipo"] == "kapton_cubre_pad" for h in r.hallazgos)
+    check(f"{nombre}: la cinta sobre un pad de prueba se sigue viendo (3 de 3)", bien == 3,
+          f"({bien})")
+
 print("\n[7] Otro modelo")
 e = G.generar(rec["modelos"]["Ejemplo A"], rec, [], np.random.default_rng(5))
 otra = GR.receta_ejemplo()

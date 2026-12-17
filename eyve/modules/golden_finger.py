@@ -686,6 +686,44 @@ class InspectorGF:
         return peor
 
     # ── la cinta ─────────────────────────────────────────────────────────
+    def _ref_mascara(self, b, metal, yb, runs, s) -> np.ndarray:
+        """Píxeles de máscara limpia para saber de qué color es sin cinta.
+
+        Una franja de la tablilla justo encima de la cinta y de los pads de
+        prueba, sobre el ancho de la tira.  No la orilla de arriba de la foto:
+        con la cámara real ahí suele estar la mesa, no la tablilla, y entonces
+        la máscara entera parecía "cubierta" y salía Kapton sobre los pads de
+        prueba en tablillas buenas.
+        """
+        m = self.m
+        H, W = metal.shape
+        x0, x1 = max(0, runs[0][0]), min(W, runs[-1][1])
+        alto = max([m.get("kapton_top_mm", 0.0)]
+                   + [p[1] + p[3] for p in m.get("pads_prueba", [])])
+        yb_m = float(np.median(yb))
+        # la mesa (abajo de la tablilla): una franja de ese color no es máscara
+        b_mesa = float(np.median(b[H - 3:H, x0:x1])) if x1 > x0 else -1.0
+
+        def franja(ya_mm, yb_mm):
+            y0, y1 = max(0, int(yb_m - yb_mm * s)), min(H, int(yb_m - ya_mm * s))
+            if y1 - y0 < 2 or x1 - x0 < 2:
+                return np.empty(0)
+            c = b[y0:y1, x0:x1][~metal[y0:y1, x0:x1]]
+            # fuera de la tablilla (girada, o que acaba ahí) se ve la mesa
+            return c[np.abs(c - b_mesa) > 0.025]
+
+        candidatas = []
+        if alto > 0:
+            # arriba de donde llega una cinta que se pasa de los pads de prueba
+            candidatas.append(franja(alto + 1.0, alto + 1.6))
+            # pegada a ellos (si la tablilla termina poco más arriba)
+            candidatas.append(franja(alto + 0.5, alto + 0.75))
+        # la orilla de arriba de la foto, como antes, si no hay franja
+        sup = slice(0, max(3, int(0.1 * s)))
+        candidatas.append(b[sup][~metal[sup]])
+        validas = [c for c in candidatas if c.size >= 50]
+        return validas[0] if validas else np.empty(0)
+
     def _kapton(self, f, metal, E, runs, yb, yt, cx, paso_px, s) -> dict:
         m = self.m
         n = m["n_pads"]
@@ -695,8 +733,7 @@ class InspectorGF:
         out: list[dict] = []
         info: dict = {"hallazgos": out}
 
-        sup = slice(0, max(3, int(0.1 * s)))
-        ref = b[sup][~metal[sup]]
+        ref = self._ref_mascara(b, metal, yb, runs, s)
         b_mask = float(np.median(ref)) if ref.size else 0.22
         thr = 0.70 * b_mask
         cub = b < thr
