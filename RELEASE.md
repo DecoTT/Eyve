@@ -568,6 +568,33 @@ Checklist de esta versión:
       una 2.1.9 y a una 2.1.6, no a una 2.1.10.
 - [ ] Prueba en la PC de quien sortea: actualizar desde Settings y cargar la
       receta y el modelo que se mandan aparte.
+## 16. Versión 2.1.11 — Sorteo: NG falso por Kapton en pads de prueba (16-dic-2026)
+
+Arreglo de `bb79d00`.  Para saber el color de la máscara sin cinta, el
+inspector la medía en la orilla de arriba de la foto; con cámara real ahí
+está la mesa y la máscara entera parecía cubierta: "Kapton tapa el pad de
+prueba" en tablillas buenas.  No salía en las mediciones porque las
+sintéticas cortan justo encima de los pads de prueba y la regla se saltaba.
+Ahora la referencia es una franja de la tablilla encima de la cinta y de
+los pads de prueba, sin los píxeles del color de la mesa.  Notas:
+`Release/notas_2.1.11.md`.
+
+Medido con los criterios del cliente sin IA, 25 tablillas por modelo y 4
+modelos, en tres encuadres (la foto sintética tal cual, la tablilla sobre
+base oscura que acaba en la foto, y la tablilla más alta con margen):
+
+| | NG falso en limpias | cinta sobre pad de prueba detectada | acierto al azar |
+|---|---|---|---|
+| 2.1.10, foto con margen | 36 / 100 | 100 / 100 | 82–83 / 100 |
+| 2.1.11, foto con margen | **0 / 100** | 100 / 100 | 87–90 / 100 |
+| las dos, foto sintética tal cual | 0 / 100 | 100 / 100 | 87 / 100 |
+
+Checklist de esta versión:
+
+- [x] `__version__ = "2.1.11"`; `$Version = "2.1.11"`.
+- [x] Prueba nueva `[6b]` en `test_golden_finger.py` (tablilla sobre base
+      oscura con margen); la suite completa pasa (16-dic), incluida
+      `test_demo_e2e.py`.
 ## Lo que NO hay que hacer
 
 - No poner el ZIP en Mega ni en el bucket público: un enlace suelto no tiene versión ni checksum y hay que reemplazarlo a mano cada vez.
