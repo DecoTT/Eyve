@@ -568,7 +568,7 @@ Checklist de esta versión:
       una 2.1.9 y a una 2.1.6, no a una 2.1.10.
 - [ ] Prueba en la PC de quien sortea: actualizar desde Settings y cargar la
       receta y el modelo que se mandan aparte.
-## 16. Versión 2.1.11 — Sorteo: NG falso por Kapton en pads de prueba (16-dic-2026)
+## 16. Versión 2.1.11 — PUBLICADA (16-dic-2026): Sorteo, NG falso por Kapton en pads de prueba
 
 Arreglo de `bb79d00`.  Para saber el color de la máscara sin cinta, el
 inspector la medía en la orilla de arriba de la foto; con cámara real ahí
@@ -595,6 +595,15 @@ Checklist de esta versión:
 - [x] Prueba nueva `[6b]` en `test_golden_finger.py` (tablilla sobre base
       oscura con margen); la suite completa pasa (16-dic), incluida
       `test_demo_e2e.py`.
+- [x] ZIP: 11.2 MB, 92 archivos, SHA-256
+      `aff8a66b9dfa9897ad4da18d57a17182eb3aad540c5cc903727d402312123641`.
+- [x] Push de `main` (`9ad96af`), tag `v2.1.11` y `gh release create v2.1.11
+      --latest`: <https://github.com/DecoTT/Eyve/releases/tag/v2.1.11>
+- [x] Verificado contra lo publicado: latest = v2.1.11 sin draft ni
+      prerelease, con los dos assets; el ZIP de `releases/latest/download/`
+      da el mismo SHA-256; `is_newer` la ofrece a 2.1.10 y 2.1.9, no a 2.1.11.
+- [ ] Fotos reales de quien sortea: confirmar con su cámara y su mesa.
+
 ## Lo que NO hay que hacer
 
 - No poner el ZIP en Mega ni en el bucket público: un enlace suelto no tiene versión ni checksum y hay que reemplazarlo a mano cada vez.
